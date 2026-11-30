@@ -756,8 +756,8 @@ class Api:
             sols = self.solutions()
             return 200, {'exam': {k: exam.get(k) for k in ('id', 'title', 'className', 'challenges', 'startedAt')},
                          'result': {'name': res.get('name'), 'marks': res.get('marks') or {},
-                                    'challenges': {c: {'score': v.get('score'), 'program': v.get('program')} for c, v in (res.get('challenges') or {}).items() if isinstance(v, dict)},
-                                    'review': {c: {'mark': v.get('mark')} for c, v in (res.get('ai') or {}).items() if isinstance(v, dict)},
+                                    'challenges': {c: {'score': v.get('score'), 'program': v.get('program'), 'at': v.get('at')} for c, v in (res.get('challenges') or {}).items() if isinstance(v, dict)},
+                                    'review': {c: {'mark': v.get('mark'), 'at': v.get('at')} for c, v in (res.get('ai') or {}).items() if isinstance(v, dict)},
                                     'comments': {k: t for k, t in {**{c: v.get('feedback') for c, v in (res.get('ai') or {}).items() if isinstance(v, dict)},
                                                                    **(res.get('comments') or {})}.items() if t and '#' not in k}},  # programs only: no comment on the quiz
                          'grade': (shared.get('grades') or {}).get(sid),
@@ -1270,6 +1270,20 @@ class Api:
             exam = jload(self.r(['HGET', P + 'exams', eid])[0])
             if not exam:
                 return 404, {'error': 'no such exam'}
+            if action == 'bounds':
+                # the grade boundaries typed by the teacher (marks needed for 2..7), for every class of this test (same
+                # parts); null: back to the automatic boundaries
+                b = data.get('bounds')
+                if b is not None:
+                    b = [round(float(x) * 2) / 2 for x in b]  # ValueError → 400
+                    if len(b) != 6 or any(x < 0 or x > 500 for x in b) or any(b[i] <= b[i - 1] for i in range(1, 6)):
+                        return 400, {'error': 'six boundaries, each one higher than the one before'}
+                same = [x for x in hash_dict(self.r(['HGETALL', P + 'exams'])[0]).values() if x and x.get('challenges') == exam.get('challenges')]
+                for x in same:
+                    x['bounds'] = b
+                self.r(*[['HSET', P + 'exams', x['id'], json.dumps(x)] for x in same])
+                exam['bounds'] = b
+                return 200, {'ok': True, 'exam': exam, 'exams': len(same)}
             if action == 'curve':
                 # the bell curve of the grades out of 7: average grade and spread chosen by the teacher
                 mean, sd = float(data.get('mean')), float(data.get('sd'))  # ValueError → 400

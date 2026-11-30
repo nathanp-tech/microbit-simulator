@@ -174,7 +174,7 @@ function markSheet(challengeIds, res) {
     if (c && it.q === null) {
       auto = tests = halfMark((Number(c.score) || 0) / 100 * it.max);
       const a = res && res.ai && res.ai[it.chId];
-      if (a && typeof a.mark === 'number') auto = ai = Math.max(0, Math.min(it.max, halfMark(a.mark)));
+      if (a && typeof a.mark === 'number' && !(c.at > a.at)) auto = ai = Math.max(0, Math.min(it.max, halfMark(a.mark)));
     }
     if (c && it.q !== null) {
       const ch = CHALLENGES.find((x) => x.id === it.chId);
@@ -182,7 +182,7 @@ function markSheet(challengeIds, res) {
       const g = quizCache[it.chId] || (quizCache[it.chId] = gradeQuiz(ch, answers));
       auto = tests = halfMark(g.criteria[it.q].points * it.max);
       const a = ch.questions[it.q].open && res && res.ai && res.ai[it.key];  // a typed answer read by the AI
-      if (a && typeof a.mark === 'number') auto = ai = Math.max(0, Math.min(it.max, halfMark(a.mark)));
+      if (a && typeof a.mark === 'number' && !(c.at > a.at)) auto = ai = Math.max(0, Math.min(it.max, halfMark(a.mark)));
     }
     const has = Object.prototype.hasOwnProperty.call(over, it.key) && over[it.key] !== null;
     return { ...it, submitted: !!c, auto, tests, ai, mark: has ? Number(over[it.key]) : auto, changed: has };
@@ -192,22 +192,63 @@ function markSheet(challengeIds, res) {
   return { items, total, max, pct, grade: swissGrade(pct) };
 }
 
-// ---------- Grade out of 7, curved per class (a bell curve) ----------
-// Each student's total is placed against the class (z = (total − class mean) / class standard deviation), then put on
-// a normal curve of the chosen average and spread, rounded and kept between 1 and 7.
-const CURVE_DEFAULT = { mean: 4.5, sd: 1.2 };
-function curveGrades(totals, curve) {
-  const c = { ...CURVE_DEFAULT, ...(curve || {}) };
-  const n = totals.length;
-  if (!n) return [];
-  const m = totals.reduce((a, b) => a + b, 0) / n;
-  const sd = Math.sqrt(totals.reduce((a, b) => a + (b - m) * (b - m), 0) / n);
-  return totals.map((t) => Math.max(1, Math.min(7, Math.round(c.mean + c.sd * (sd > 0 ? (t - m) / sd : 0)))));
+// ---------- 🤖 Marked by the AI? ----------
+// What the AI can mark in a result (each program handed in, each typed answer) and how much of it it has marked
+// (a part handed in again after the AI marking counts as not marked). { todo, done, at: the latest AI marking }
+function aiStatus(challengeIds, res) {
+  let todo = 0, done = 0, at = 0;
+  const ai = (res && res.ai) || {};
+  for (const id of challengeIds) {
+    const ch = CHALLENGES.find((c) => c.id === id), c = res && res.challenges && res.challenges[id];
+    if (!ch || !c || !c.program) continue;
+    const keys = ch.quiz ? ch.questions.map((q, i) => (q.open && typeof (c.program.answers || [])[i] === 'string' && c.program.answers[i].trim() ? `${id}#${i}` : null)).filter(Boolean) : [id];
+    for (const k of keys) {
+      todo++;
+      if (ai[k] && !(c.at > ai[k].at)) { done++; at = Math.max(at, ai[k].at || 0); }
+    }
+  }
+  return { todo, done, at };
+}
+// the little 🤖 next to a student: marked by the AI (all of it), partly, or nothing (no icon)
+function aiIcon(st) {
+  if (!st || !st.done) return '';
+  const when = new Date(st.at * 1000).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return st.done >= st.todo
+    ? `<span class="ai-icon" title="Marked by the AI on ${when} (${st.done} part${st.done > 1 ? 's' : ''}: programs and typed answers)">🤖</span>`
+    : `<span class="ai-icon part" title="Partly marked by the AI (${st.done} of ${st.todo}, last on ${when}): click 🤖 AI marking again for the rest">🤖</span>`;
+}
+
+// ---------- Grade out of 7: grade boundaries, the same for all the classes of a test ----------
+// The standard boundaries (% of the marks needed for 2, 3, 4, 5, 6, 7) are lowered when the test was hard for everybody:
+// the best 10 % of ALL the classes should reach 90 % of the marks; if they reach less, every boundary is lowered in the
+// same proportion (never below half). The teacher can type other boundaries (exam.bounds, the same for all classes).
+const BOUNDS_PCT = [25, 40, 50, 60, 70, 80];
+const doneResults = (results) => results.filter((r) => r && Object.keys(r.challenges || {}).length + Object.keys(r.marks || {}).length > 0);
+const examMax = (exam) => examItems(exam.challenges).reduce((a, i) => a + i.max, 0);
+function suggestBounds(totals, max) {
+  const t = totals.slice().sort((a, b) => b - a);
+  const k = Math.max(1, Math.ceil(t.length * 0.1));
+  const top = t.length ? t.slice(0, k).reduce((a, b) => a + b, 0) / k : 0.9 * max;
+  const scale = Math.max(0.5, Math.min(1, max ? top / (0.9 * max) : 1));
+  return { bounds: BOUNDS_PCT.map((p) => halfMark(p / 100 * max * scale)), scale, top, n: t.length };
+}
+const gradeOf = (total, bounds) => bounds.reduce((g, b, i) => (total >= b ? i + 2 : g), 1);
+// the boundaries of a test: the teacher's, else lowered from the raw totals of every class (pool), else of this class
+function examBounds(exam, results, pool) {
+  if (Array.isArray(exam.bounds) && exam.bounds.length === 6) return { bounds: exam.bounds, manual: true };
+  const totals = pool || doneResults(results).map((r) => markSheet(exam.challenges, r).total);
+  return { ...suggestBounds(totals, examMax(exam)), manual: false };
 }
 // grades of the results of one exam: { studentId: grade }
-function examGrades(exam, results) {
-  const done = results.filter((r) => r && Object.keys(r.challenges || {}).length + Object.keys(r.marks || {}).length > 0);
-  const totals = done.map((r) => markSheet(exam.challenges, r).total);
-  const g = curveGrades(totals, exam.curve);
-  return Object.fromEntries(done.map((r, i) => [r.studentId, g[i]]));
+function examGrades(exam, results, pool) {
+  const { bounds } = examBounds(exam, results, pool);
+  return Object.fromEntries(doneResults(results).map((r) => [r.studentId, gradeOf(markSheet(exam.challenges, r).total, bounds)]));
+}
+// the raw totals of every class that took the same test (the latest test of each class with the same parts); own: the
+// results of this exam as the teacher sees them now (replayed, marks changed)
+const sameTest = (a, b) => a.challenges.join() === b.challenges.join();
+function poolTotals(exam, others, own) {
+  const t = doneResults(own).map((r) => markSheet(exam.challenges, r).total);
+  for (const o of others) if (o.exam.id !== exam.id) t.push(...doneResults(o.results || []).map((r) => markSheet(o.exam.challenges, r).total));
+  return t;
 }

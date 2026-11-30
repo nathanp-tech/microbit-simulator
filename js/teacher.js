@@ -187,11 +187,12 @@ async function refreshGrades(force) {
     const latest = {};
     for (const e of d.exams || []) if (!latest[e.className] || e.startedAt > latest[e.className].startedAt) latest[e.className] = e;
     const grades = {};
-    await Promise.all(Object.values(latest).map(async (e) => {
-      const r = await (await tfetch('api/exam/results?examId=' + encodeURIComponent(e.id))).json();
-      const g7 = examGrades(e, r.results || []);
-      for (const res of r.results || []) grades[res.studentId] = { ...markSheet(e.challenges, res), g7: g7[res.studentId], title: e.title, examId: e.id, className: e.className };
-    }));
+    const all = await Promise.all(Object.values(latest).map(async (e) => ({ exam: e, results: ((await (await tfetch('api/exam/results?examId=' + encodeURIComponent(e.id))).json()).results) || [] })));
+    for (const { exam: e, results } of all) {
+      // the grade boundaries come from the raw totals of every class that took the same test
+      const g7 = examGrades(e, results, poolTotals(e, all.filter((o) => sameTest(o.exam, e)), results));
+      for (const res of results) grades[res.studentId] = { ...markSheet(e.challenges, res), g7: g7[res.studentId], title: e.title, examId: e.id, className: e.className, ai: aiStatus(e.challenges, res) };
+    }
     T.grades = grades;
     renderLive();
   } catch (e) { /* next time */ }
@@ -200,7 +201,7 @@ function gradeCell(s) {
   const g = (T.grades || {})[s.studentId];
   if (!g) return '<span class="muted">—</span>';
   const t = Number.isInteger(g.total) ? g.total : g.total.toFixed(1);
-  return `<button class="linklike" data-grade="${esc(g.examId)}" data-sid="${esc(s.studentId)}" title="${esc(g.title)}: ${t} / ${g.max} marks · click to see all the answers and change the marks">${t}/${g.max} · <b>${g.g7 === undefined ? '—' : g.g7 + '/7'}</b></button>`;
+  return `<button class="linklike" data-grade="${esc(g.examId)}" data-sid="${esc(s.studentId)}" title="${esc(g.title)}: ${t} / ${g.max} marks · click to see all the answers and change the marks">${t}/${g.max} · <b>${g.g7 === undefined ? '—' : g.g7 + '/7'}</b></button>${aiIcon(g.ai)}`;
 }
 
 // ---------- Classes (chosen by the teacher in Manage) ----------

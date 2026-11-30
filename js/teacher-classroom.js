@@ -190,7 +190,7 @@ async function examsList() {
     try {
       const d = JSON.parse(await f.text());
       if (!d.exam || !Array.isArray(d.results)) throw new Error('this is not an exam backup');
-      X.exam = d.exam; X.results = d.results; X.verified = {}; X.now = d.savedAt || Date.now() / 1000; X.fromFile = f.name;
+      X.exam = d.exam; X.results = d.results; X.verified = {}; X.now = d.savedAt || Date.now() / 1000; X.fromFile = f.name; X.others = [];
       renderExamResults();
     } catch (err) { alert('Cannot open this file: ' + err.message); }
   };
@@ -205,7 +205,7 @@ const awayCell = (r) => (!r.away || !r.away.n ? '<span class="muted">—</span>'
 async function backupExam(id, auto = false) {
   const d = await (await tfetch('api/exam/results?examId=' + encodeURIComponent(id))).json();
   if (!d.exam) { if (!auto) alert('Exam not found.'); return false; }
-  const g7 = examGrades(d.exam, d.results);
+  const g7 = examGrades(d.exam, d.results, poolTotals(d.exam, await otherClasses(d.exam), d.results));
   const rows = d.results.map((r) => ({ name: r.name, ...markSheet(d.exam.challenges, r), grade: g7[r.studentId] }));
   const file = { type: 'mb-exam-backup', savedAt: Date.now() / 1000, exam: d.exam, results: d.results,
     marks: rows.map((r) => ({ name: r.name, total: r.total, max: r.max, grade: r.grade, items: r.items.map((it) => ({ key: it.key, mark: it.mark, max: it.max, changed: it.changed })) })) };
@@ -241,10 +241,20 @@ async function autoBackupExams() {
     if (await backupExam(ex.id, true)) tnote(`💾 Exam backup saved on this computer (Downloads): ${ex.title} · ${ex.className}`);
   }
 }
+// the other classes that took the same test (the latest test of each class with the same parts) and their results
+async function otherClasses(exam) {
+  try {
+    const exams = ((await (await tfetch('api/exams')).json()).exams || []).filter((x) => sameTest(x, exam) && x.className !== exam.className);
+    const latest = {};
+    for (const x of exams) if (!latest[x.className] || x.startedAt > latest[x.className].startedAt) latest[x.className] = x;
+    return await Promise.all(Object.values(latest).map(async (x) => ({ exam: x, results: ((await (await tfetch('api/exam/results?examId=' + encodeURIComponent(x.id))).json()).results) || [] })));
+  } catch (err) { return []; }
+}
 async function examResults(id) {
   const d = await (await tfetch('api/exam/results?examId=' + encodeURIComponent(id))).json();
   if (!d.exam) { alert('Exam not found.'); return; }
   X.exam = d.exam; X.results = d.results; X.verified = {}; X.now = d.now; X.fromFile = null;
+  X.others = await otherClasses(d.exam);
   renderExamResults();
 }
 // a result with the replayed scores (Verify) in place of the scores sent by the browsers
@@ -260,7 +270,8 @@ function examRows() {
   const e = X.exam, names = (teacherRoster()[e.className] || []).slice();
   const rows = names.map((n) => X.results.find((r) => nkey(r.name) === nkey(n) && nkey(r.className) === nkey(e.className)) || { name: n, className: e.className, challenges: {}, missing: true });
   for (const r of X.results) if (!rows.includes(r)) rows.push(r);
-  const g7 = examGrades(e, X.results.map(verifiedResult));
+  X.pool = poolTotals(e, X.others || [], X.results.map(verifiedResult));
+  const g7 = examGrades(e, X.results.map(verifiedResult), X.pool);
   return rows.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })).map((r) => ({ r, sheet: markSheet(e.challenges, verifiedResult(r)), g7: r.studentId ? g7[r.studentId] : undefined }));
 }
 const fmtMark = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
@@ -472,17 +483,23 @@ function renderExamResults() {
   const e = X.exam, rows = examRows();
   const items = examItems(e.challenges), max = items.reduce((a, i) => a + i.max, 0);
   const running = !e.stoppedAt && X.now < e.endsAt;
-  const curve = { ...CURVE_DEFAULT, ...(e.curve || {}) };
+  const bd = examBounds(e, X.results.map(verifiedResult), X.pool), pool = (X.pool || []).slice().sort((a, b) => a - b);
+  const classes = [`${e.className} ${rows.filter((x) => x.g7 !== undefined).length}`, ...(X.others || []).map((o) => `${o.exam.className} ${doneResults(o.results).length}`)].join(', ');
+  const allHist = [1, 2, 3, 4, 5, 6, 7].map((g) => pool.filter((t) => gradeOf(t, bd.bounds) === g).length);
   const graded = rows.filter((x) => x.g7 !== undefined);
   const hist = [1, 2, 3, 4, 5, 6, 7].map((g) => graded.filter((x) => x.g7 === g).length), hmax = Math.max(1, ...hist);
   const avgMarks = graded.length ? graded.reduce((a, x) => a + x.sheet.total, 0) / graded.length : 0;
   openModal(`<h2>📝 ${esc(e.title)} · ${esc(e.className)}</h2>
     <p class="muted">${new Date(e.startedAt * 1000).toLocaleString()} · ${e.minutes} min · ${running ? '⏱ still running' : 'finished'} · marks given automatically (🤖 purple = AI mark, ✎ = changed by you).</p>
-    <div class="curve-box"><div><b>Grade out of 7: a bell curve for the class</b><div class="muted">Each total is placed against the class (class average ${fmtMark(Math.round(avgMarks * 10) / 10)} / ${fmtMark(max)} marks), then on a curve of:</div>
-        <label>average grade <input type="number" id="cvMean" min="1" max="7" step="0.1" value="${curve.mean}" style="width:64px"></label>
-        <label>spread <input type="number" id="cvSd" min="0" max="3" step="0.1" value="${curve.sd}" style="width:64px"></label>
-        <button class="mini" id="cvReset" title="Average 4.5, spread 1.2">Default</button><span id="cvMsg" class="muted"></span></div>
-      <div class="hist">${hist.map((n, i) => `<div class="hbar"><span class="hn">${n || ''}</span><div style="height:${Math.round(n / hmax * 60)}px"></div><b>${i + 1}</b></div>`).join('')}</div></div>
+    <div class="curve-box"><div><b>Grade out of 7: grade boundaries, the same for all classes</b>
+        <div class="muted">${bd.manual ? '✎ Set by you, for all the classes of this test. ↺ Automatic goes back to the boundaries lowered from the results.'
+    : `Automatic: the standard boundaries (${BOUNDS_PCT.join(' %, ')} % of the marks) ${bd.scale < 1 ? `× ${bd.scale.toFixed(2)}: the best 10 % of all classes scored ${fmtMark(Math.round(bd.top * 10) / 10)} / ${fmtMark(max)} on average, not 90 %` : ': the best 10 % of all classes reached 90 % of the marks'}.`}</div>
+        <table class="bounds"><tr><th>Grade</th>${[2, 3, 4, 5, 6, 7].map((g) => `<th>${g}</th>`).join('')}</tr>
+          <tr><th>From (marks)</th>${bd.bounds.map((b, i) => `<td><input type="number" class="bd-in" data-i="${i}" min="0" max="${max}" step="0.5" value="${b}"></td>`).join('')}</tr>
+          <tr><th class="muted">%</th>${bd.bounds.map((b) => `<td class="muted">${max ? Math.round(b / max * 100) : 0} %</td>`).join('')}</tr></table>
+        <div class="muted">All classes (${esc(classes)}): ${pool.length} students · median ${pool.length ? fmtMark(pool[Math.floor((pool.length - 1) / 2)]) : '—'} / ${fmtMark(max)} · grades ${allHist.map((n, i) => `${i + 1}: ${n}`).join(' · ')}</div>
+        ${bd.manual ? '<button class="mini" id="bdAuto">↺ Automatic</button>' : ''}<span id="cvMsg" class="muted"></span></div>
+      <div class="hist" title="Grades of this class">${hist.map((n, i) => `<div class="hbar"><span class="hn">${n || ''}</span><div style="height:${Math.round(n / hmax * 60)}px"></div><b>${i + 1}</b></div>`).join('')}</div></div>
     <div class="actions"><button class="primary" id="exReview" title="Go through the questions one by one and change the marks">✏️ Mark question by question</button>
       <button id="exAi" title="After the test: the AI (OpenAI) reads each program handed in and gives a mark and a short comment for the student. You check and change them before sharing">🤖 AI marking</button>
       <button id="exAiLog" title="Every AI marking call of this test: what worked, and the errors">🧾 AI log</button>
@@ -491,7 +508,7 @@ function renderExamResults() {
       <button id="exCsv">📊 CSV</button><button id="exSave" title="Save everything of this exam on this computer (JSON)">💾 Backup</button><button id="exRefresh">↻ Refresh</button><span id="exMsg" class="muted"></span></div>${X.aiError ? `<p class="warn-box" id="exAiErr">⚠ AI marking: ${esc(X.aiError)} <button class="mini" id="exAiErrLog">🧾 See the AI log</button></p>` : ''}
     ${X.fromFile ? `<p class="warn-box">📂 Opened from the backup file <b>${esc(X.fromFile)}</b>: changing a mark needs the database.</p>` : ''}
     <div style="overflow-x:auto"><table class="cls exam-table"><thead><tr><th>Student</th>${items.map((it, k) => `<th title="${esc(it.label)}"><button class="linklike" data-review="${k}">${esc(it.short)}</button><br><span class="muted">/${fmtMark(it.max)}</span></th>`).join('')}<th>Total<br><span class="muted">/${fmtMark(max)}</span></th><th>Grade<br><span class="muted">/7</span></th><th title="When the student clicked Submit my test">Handed in</th><th title="How many times the student left the test page (other tab, other window, page closed), and for how long">Left the page</th></tr></thead><tbody>
-    ${rows.map(({ r, sheet, g7 }) => `<tr${r.missing ? ' class="absent"' : ''}><td><button class="linklike" data-exstudent="${esc(r.studentId || 'name:' + r.name)}" title="See the whole exam of this student"><b>${esc(r.name)}</b></button>${r.missing ? ' <span class="muted">no result</span>' : ''}</td>
+    ${rows.map(({ r, sheet, g7 }) => `<tr${r.missing ? ' class="absent"' : ''}><td><button class="linklike" data-exstudent="${esc(r.studentId || 'name:' + r.name)}" title="See the whole exam of this student"><b>${esc(r.name)}</b></button>${r.missing ? ' <span class="muted">no result</span>' : ' ' + aiIcon(aiStatus(e.challenges, r))}</td>
       ${sheet.items.map((it) => (r.missing ? '<td class="muted">—</td>'
     : `<td><input type="number" class="cell-mark${it.changed ? ' mark-changed' : it.ai !== null ? ' ai-mark' : ''}${!it.submitted && !it.changed ? ' empty' : ''}" data-sid="${esc(r.studentId)}" data-key="${esc(it.key)}" data-max="${it.max}" min="0" max="${it.max}" step="0.5" value="${it.mark}" title="${it.changed ? `Changed by you (automatic: ${fmtMark(it.auto)})` : it.ai !== null ? `AI mark (${it.q === null ? 'automatic checks' : 'answer key'}: ${fmtMark(it.tests)}): type another one to change it` : it.submitted ? 'Automatic mark: type another one to change it' : 'Nothing submitted'}"></td>`)).join('')}
       <td>${r.missing ? '—' : `<button class="linklike" data-exstudent="${esc(r.studentId)}" title="All the answers of this student, with their marks"><b>${fmtMark(sheet.total)}</b></button>`}</td><td>${r.missing ? '—' : `<button class="linklike" data-exstudent="${esc(r.studentId)}" title="All the answers of this student, with their marks"><b class="grade">${g7 === undefined ? '—' : g7}</b></button>`}</td>
@@ -500,12 +517,19 @@ function renderExamResults() {
   $('modal').querySelector('.modal-box').style.maxWidth = '1400px';
   $('exRefresh').onclick = () => (X.fromFile ? renderExamResults() : examResults(e.id));
   $('exSave').onclick = () => backupExam(e.id);
-  const setCurve = async (mean, sd) => {
-    if (X.fromFile) { e.curve = { mean, sd }; return renderExamResults(); }
-    try { const d = await tpost('api/exam', { action: 'curve', examId: e.id, mean, sd }); X.exam = d.exam; renderExamResults(); refreshGrades(true); } catch (err) { $('cvMsg').textContent = err.message; }
+  // the boundaries typed by the teacher: for every class of this test (null: back to automatic)
+  const setBounds = async (bounds) => {
+    if (X.fromFile) { e.bounds = bounds; return renderExamResults(); }
+    try { const d = await tpost('api/exam', { action: 'bounds', examId: e.id, bounds }); X.exam = d.exam; renderExamResults(); refreshGrades(true); } catch (err) { $('cvMsg').textContent = '⚠ ' + err.message; }
   };
-  $('cvMean').onchange = $('cvSd').onchange = () => setCurve(Number($('cvMean').value), Number($('cvSd').value));
-  $('cvReset').onclick = () => setCurve(CURVE_DEFAULT.mean, CURVE_DEFAULT.sd);
+  document.querySelectorAll('.bd-in').forEach((inp) => {
+    inp.onchange = () => {
+      const b = [...document.querySelectorAll('.bd-in')].map((x) => Math.max(0, Math.min(max, halfMark(Number(x.value) || 0))));
+      if (b.some((v, i) => i && v <= b[i - 1])) { $('cvMsg').textContent = '⚠ Each grade needs more marks than the one before.'; return; }
+      setBounds(b);
+    };
+  });
+  if ($('bdAuto')) $('bdAuto').onclick = () => setBounds(null);
   $('exReview').onclick = () => renderReview(0);
   document.querySelectorAll('[data-review]').forEach((b) => { b.onclick = () => renderReview(Number(b.dataset.review)); });
   $('exCsv').onclick = () => {
@@ -636,7 +660,7 @@ function examViewer(sid, part = 0, back = renderExamResults) {
   };
   const nav = e.challenges.map((cid, i) => { const ch = CHALLENGES.find((k) => k.id === cid), m = partMarks(cid); return `<a href="#ev-${i}" data-evgo="${i}">${ch ? (ch.quiz ? 'Quiz' : esc(ch.title)) : esc(cid)} <b>${m.sent || m.changed ? fmtMark(m.got) : '—'}/${fmtMark(m.max)}</b></a>`; }).join('');
   openModal(`<div class="ev-top"><div class="ev-head"><button id="evBack">← ${back === renderExamResults ? 'Results' : 'Back'}</button>
-      <h2>${esc(r.name)} <span class="muted">· ${esc(e.title)}</span></h2><span style="flex:1"></span>
+      <h2>${esc(r.name)} <span class="muted">· ${esc(e.title)}</span> ${r.missing ? '' : aiIcon(aiStatus(e.challenges, r))}</h2><span style="flex:1"></span>
       ${r.missing || X.fromFile ? '' : `<button id="evAi" title="The AI (OpenAI) reads this student's programs and typed answers: a mark and a short comment for each. You can change the marks">🤖 ${r.ai && Object.keys(r.ai).length ? 'AI marking again' : 'AI marking'}</button>`}
       ${r.finishedAt && !X.fromFile && !e.stoppedAt && X.now < e.endsAt ? `<button id="evReopen" title="Handed in by mistake? Let them go back into the test (everything they did is kept)">↩ Reopen the test</button>` : ''}
       ${r.missing || X.fromFile ? '' : `<button id="evMerge" title="This student handed in by mistake and finished in another test (another student's place, another class): add that work to theirs">🔀 Add work from another test</button>`}

@@ -182,11 +182,13 @@ s, r = corr(B, key); check(s == 404, 'the key of one student does not open anoth
 s, r = call('POST', '/api/exam', {'action': 'share', 'examId': eid, 'on': False}, teacher=True); check(s == 200 and not r['exam'].get('shared'), 'teacher closes the corrections')
 s, r = corr(A, key); check(s == 403, 'closed: the link does not open any more')
 # shared (with all the grades) and a curve while the test still runs, then stopped: the students' browsers get none of it
-call('POST', '/api/exam', {'action': 'curve', 'examId': eid, 'mean': 4.5, 'sd': 1.2}, teacher=True)
+s, r = call('POST', '/api/exam', {'action': 'bounds', 'examId': eid, 'bounds': [5, 8, 10, 12, 14, 16]}); check(s in (401, 403), 'a student cannot change the grade boundaries')
+s, r = call('POST', '/api/exam', {'action': 'bounds', 'examId': eid, 'bounds': [5, 8, 8, 12, 14, 16]}, teacher=True); check(s == 400, 'grade boundaries must go up')
+s, r = call('POST', '/api/exam', {'action': 'bounds', 'examId': eid, 'bounds': [5, 8, 10, 12, 14, 16]}, teacher=True); check(s == 200 and r['exam']['bounds'] == [5, 8, 10, 12, 14, 16], 'teacher sets the grade boundaries', r)
 call('POST', '/api/exam', {'action': 'share', 'examId': eid, 'grades': {A: 5}}, teacher=True)
 s, r = call('POST', '/api/exam', {'action': 'stop', 'examId': eid}, teacher=True); check(s == 200 and r['exam']['stoppedAt'], 'exam stopped')
 s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); x = r['classctl'].get('exam') or {}
-check(x and not any(k in x for k in ('shared', 'curve', 'grades')) and 'grades' not in json.dumps(r), 'students never get the grades, the shared corrections or the curve', x)
+check(x and not any(k in x for k in ('shared', 'curve', 'grades', 'bounds')) and 'grades' not in json.dumps(r), 'students never get the grades, the shared corrections or the boundaries', x)
 call('POST', '/api/exam', {'action': 'share', 'examId': eid, 'on': False}, teacher=True)
 s, r = call('POST', '/api/exam/join', {'testCode': TCODE, 'studentId': B}); check(s == 404, 'test over: cannot open it any more')
 s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); check(r['classctl']['exam'] and not r['classctl']['exam']['active'], 'students see the end of the exam')
