@@ -496,7 +496,7 @@ function renderExamResults() {
     : `Automatic: the standard boundaries (${BOUNDS_PCT.join(' %, ')} % of the marks) ${bd.scale < 1 ? `× ${bd.scale.toFixed(2)}: the best 10 % of all classes scored ${fmtMark(Math.round(bd.top * 10) / 10)} / ${fmtMark(max)} on average, not 90 %` : ': the best 10 % of all classes reached 90 % of the marks'}.`}</div>
         <table class="bounds"><tr><th>Grade</th>${[2, 3, 4, 5, 6, 7].map((g) => `<th>${g}</th>`).join('')}</tr>
           <tr><th>From (marks)</th>${bd.bounds.map((b, i) => `<td><input type="number" class="bd-in" data-i="${i}" min="0" max="${max}" step="0.5" value="${b}"></td>`).join('')}</tr>
-          <tr><th class="muted">%</th>${bd.bounds.map((b) => `<td class="muted">${max ? Math.round(b / max * 100) : 0} %</td>`).join('')}</tr></table>
+          <tr><th>or in %</th>${bd.bounds.map((b, i) => `<td><input type="number" class="bd-pct" data-i="${i}" min="0" max="100" step="1" value="${max ? Math.round(b / max * 1000) / 10 : 0}"> %</td>`).join('')}</tr></table>
         <div class="muted">All classes (${esc(classes)}): ${pool.length} students · median ${pool.length ? fmtMark(pool[Math.floor((pool.length - 1) / 2)]) : '—'} / ${fmtMark(max)} · grades ${allHist.map((n, i) => `${i + 1}: ${n}`).join(' · ')}</div>
         ${bd.manual ? '<button class="mini" id="bdAuto">↺ Automatic</button>' : ''}<span id="cvMsg" class="muted"></span></div>
       <div class="hist" title="Grades of this class">${hist.map((n, i) => `<div class="hbar"><span class="hn">${n || ''}</span><div style="height:${Math.round(n / hmax * 60)}px"></div><b>${i + 1}</b></div>`).join('')}</div></div>
@@ -526,6 +526,15 @@ function renderExamResults() {
     inp.onchange = () => {
       const b = [...document.querySelectorAll('.bd-in')].map((x) => Math.max(0, Math.min(max, halfMark(Number(x.value) || 0))));
       if (b.some((v, i) => i && v <= b[i - 1])) { $('cvMsg').textContent = '⚠ Each grade needs more marks than the one before.'; return; }
+      setBounds(b);
+    };
+  });
+  // a boundary typed in % of the marks: the same, rounded to half a mark
+  document.querySelectorAll('.bd-pct').forEach((inp) => {
+    inp.onchange = () => {
+      const b = [...document.querySelectorAll('.bd-in')].map((x) => Number(x.value) || 0);
+      b[Number(inp.dataset.i)] = Math.max(0, Math.min(max, halfMark((Number(inp.value) || 0) / 100 * max)));
+      if (b.some((v, i) => i && v <= b[i - 1])) { $('cvMsg').textContent = '⚠ Each grade needs a higher % than the one before.'; return; }
       setBounds(b);
     };
   });

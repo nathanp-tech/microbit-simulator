@@ -570,7 +570,7 @@ tr.ai-err td { background: #fff1f1; }
 table.bounds { border-collapse: collapse; margin: 6px 0; }
 table.bounds th, table.bounds td { padding: 2px 6px; text-align: center; font-size: 13px; }
 table.bounds th:first-child { text-align: left; }
-.bd-in { width: 56px; }
+.bd-in, .bd-pct { width: 56px; }
 .curve-box label { margin-right: 10px; }
 .hist { display: flex; gap: 6px; align-items: flex-end; }
 .hbar { display: flex; flex-direction: column; align-items: center; width: 26px; font-size: 12px; }
