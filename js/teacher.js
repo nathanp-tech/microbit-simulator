@@ -201,7 +201,7 @@ function gradeCell(s) {
   const g = (T.grades || {})[s.studentId];
   if (!g) return '<span class="muted">—</span>';
   const t = Number.isInteger(g.total) ? g.total : g.total.toFixed(1);
-  return `<button class="linklike" data-grade="${esc(g.examId)}" data-sid="${esc(s.studentId)}" title="${esc(g.title)}: ${t} / ${g.max} marks · click to see all the answers and change the marks">${t}/${g.max} <span class="muted pct">${g.pct} %</span> · <b>${g.g7 === undefined ? '—' : g.g7 + '/7'}</b></button>${aiIcon(g.ai)}`;
+  return `<button class="linklike" data-grade="${esc(g.examId)}" data-sid="${esc(s.studentId)}" title="${esc(g.title)}: ${t} / ${g.max} marks · click to see all the answers and change the marks">${t}/${g.max} · ${g.pct} % · <b>${g.g7 === undefined ? '—' : g.g7 + '/7'}</b></button>${aiIcon(g.ai)}`;
 }
 
 // ---------- Classes (chosen by the teacher in Manage) ----------
