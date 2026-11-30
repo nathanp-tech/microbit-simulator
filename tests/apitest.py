@@ -154,6 +154,8 @@ s, r = call('GET', '/api/exam/results?examId=' + eid, teacher=True)
 check(r['results'][0].get('finishedAt') and r['results'][0].get('away') == {'n': 2, 'ms': 15000}, 'results: hand-in time and leaving the page', r['results'][0].get('away'))
 check(r['results'][0].get('marks') == {'c1': 2.5}, 'results keep the changed marks', r['results'][0].get('marks'))
 res = r['results'][0]['challenges']['c1']; check(res['score'] == 60 and res['program'] == {'a': 1} and res['checks'] == 2, 'results: best score, its program, number of checks', res)
+s, r = call('POST', '/api/exam', {'action': 'merge', 'examId': eid, 'studentId': A, 'fromExamId': eid, 'fromStudentId': B}); check(s in (401, 403), 'a student cannot merge results')
+s, r = call('POST', '/api/exam', {'action': 'merge', 'examId': eid, 'studentId': A, 'fromExamId': eid, 'fromStudentId': A}, teacher=True); check(s == 400, 'a result cannot be merged into itself')
 # the teacher's comment of a part (it replaces the AI's suggestion), shown in the correction
 s, r = call('POST', '/api/exam/comment', {'examId': eid, 'studentId': A, 'key': 'c1', 'text': 'Nice'}); check(s in (401, 403), 'a student cannot write a comment')
 s, r = call('POST', '/api/exam/comment', {'examId': eid, 'studentId': A, 'key': 'c1', 'text': 'Good job: <b>B</b> next time'}, teacher=True); check(s == 200 and r['comments'].get('c1'), 'teacher writes a comment', r)

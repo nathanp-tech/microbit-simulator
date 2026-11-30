@@ -1302,6 +1302,50 @@ class Api:
             if action == 'delete':
                 self.r(['HDEL', P + 'exams', eid], ['DEL', P + 'examres:' + eid])
                 return 200, {'ok': True}
+            if action == 'merge':
+                # A student handed in by mistake and finished in another test (another student's place, another class):
+                # that result is added to theirs (eid / studentId). Nothing is lost: a part done in both keeps the best one
+                # and the other as a former version (alts), and a full copy of the result moved stays in mergedFrom.
+                sid, feid, fsid = str(data.get('studentId', '')), str(data.get('fromExamId', '')), str(data.get('fromStudentId', ''))
+                if not ID.fullmatch(sid) or not ID.fullmatch(feid) or not ID.fullmatch(fsid) or (feid == eid and fsid == sid):
+                    return 400, {'error': 'bad request'}
+                raw = self.r(['HGET', P + 'examres:' + eid, sid], ['HGET', P + 'exams', feid], ['HGET', P + 'examres:' + feid, fsid])
+                res, fexam, src = jload(raw[0], {}) or {}, jload(raw[1]), jload(raw[2], {}) or {}
+                if not res or not fexam or not src:
+                    return 404, {'error': 'result not found'}
+                moved = []
+                chs = res.setdefault('challenges', {})
+                for cid, c in (src.get('challenges') or {}).items():
+                    if cid not in exam.get('challenges', []) or not isinstance(c, dict):
+                        continue
+                    mine = chs.get(cid)
+                    if not mine:
+                        chs[cid] = c
+                        moved.append(cid)
+                        continue
+                    quiz = isinstance(c.get('program'), dict) and c['program'].get('quiz')
+                    # a quiz: the latest answers count; a program: the best score
+                    take = (c.get('at') or 0) > (mine.get('at') or 0) if quiz else (c.get('score') or 0) > (mine.get('score') or 0)
+                    best, other = (c, mine) if take else (mine, c)
+                    alts = (mine.get('alts') or []) + (c.get('alts') or []) + [{k: other.get(k) for k in ('score', 'program', 'robot')}]
+                    chs[cid] = {**best, 'alts': [a for a in alts if a and a.get('program')][-8:], 'checks': (mine.get('checks') or 0) + (c.get('checks') or 0)}
+                    moved.append(cid)
+                for field in ('marks', 'ai', 'comments'):
+                    for k, v in (src.get(field) or {}).items():
+                        res.setdefault(field, {}).setdefault(k, v)  # what the teacher already gave the student stays
+                if src.get('finishedAt'):
+                    res['finishedAt'] = max(res.get('finishedAt') or 0, src['finishedAt'])
+                if src.get('away'):
+                    a, b = res.get('away') or {}, src['away']
+                    res['away'] = {'n': (a.get('n') or 0) + (b.get('n') or 0), 'ms': (a.get('ms') or 0) + (b.get('ms') or 0)}
+                res.setdefault('mergedFrom', []).append({'at': time.time(), 'examId': feid, 'examTitle': fexam.get('title'), 'className': fexam.get('className'),
+                                                         'studentId': fsid, 'name': src.get('name'), 'parts': moved, 'result': src})
+                res['updatedAt'] = time.time()
+                cmds = [['HSET', P + 'examres:' + eid, sid, json.dumps(res)]]
+                if data.get('remove', True):
+                    cmds.append(['HDEL', P + 'examres:' + feid, fsid])  # no longer a result of the other student
+                self.r(*cmds)
+                return 200, {'ok': True, 'parts': moved, 'result': res}
             return 400, {'error': 'unknown action'}
         if path == '/api/backup/now':
             return 200, {'ok': True, 'date': self.make_backup(force=True)}

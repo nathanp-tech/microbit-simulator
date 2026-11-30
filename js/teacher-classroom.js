@@ -308,6 +308,56 @@ function taskText(ch) {
   return `${ch.title}\n${d.trim()}\nBlocks to use: ${ch.skills || ''}`;
 }
 // 🤖 AI marking: each program handed in (not marked yet, or changed since) → OpenAI (key on the server) → the AI mark
+// 🔀 A student handed in by mistake and finished in another test (another student's place, another class): that result is
+// added to theirs (server: nothing lost, the best of each part, the rest as former versions, a full copy kept), and the
+// test is moved in the saved work too (so it is no longer in the other student's work).
+async function mergeDialog(r, done) {
+  const e = X.exam;
+  let exams = [];
+  try { exams = (await (await tfetch('api/exams')).json()).exams || []; } catch (err) { alert(err.message); return; }
+  const lists = await Promise.all(exams.map((x) => tfetch('api/exam/results?examId=' + encodeURIComponent(x.id)).then((q) => q.json()).catch(() => ({ results: [] }))));
+  const t = (s) => (s ? new Date(s * 1000).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+  const rows = [];
+  exams.forEach((x, i) => (lists[i].results || []).forEach((q) => {
+    if (!q.studentId || (x.id === e.id && q.studentId === r.studentId)) return;
+    const parts = Object.keys(q.challenges || {});
+    if (!parts.length) return;
+    rows.push({ x, q, html: `<tr><td><input type="radio" name="mg" value="${rows.length}"></td><td>${esc(x.title)} · <b>${esc(x.className)}</b><div class="muted">${t(x.startedAt)}</div></td><td><b>${esc(q.name || '?')}</b></td><td>${t(q.joined)} → ${t(q.finishedAt)}</td><td>${parts.map((c) => esc(chName(c)) + ' ' + ((q.challenges[c] || {}).score ?? '') + ' %').join('<br>')}</td></tr>` });
+  }));
+  // the tests of today first, the ones started after this student's
+  rows.sort((a, b) => (b.x.startedAt || 0) - (a.x.startedAt || 0));
+  openModal(`<h2>🔀 Add work from another test to ${esc(r.name)}</h2>
+    <p class="muted">${esc(r.name)} handed in by mistake and finished in another test (another student's place, another class)? Choose that result: its parts are added to ${esc(r.name)}'s "${esc(e.title)}". A part done in both: the best one counts, the other is kept as a former version. Nothing is lost (a full copy is kept), and the result is removed from the other test.</p>
+    <div style="overflow-x:auto;max-height:55vh"><table class="cls"><thead><tr><th></th><th>Test</th><th>Done as</th><th>Joined → handed in</th><th>Parts (automatic score)</th></tr></thead><tbody>${rows.map((x) => x.html).join('') || '<tr><td colspan="5" class="muted">No other result.</td></tr>'}</tbody></table></div>
+    <div class="actions"><button id="mgBack">← Back</button><button class="primary" id="mgGo" disabled>🔀 Add it to ${esc(r.name)}</button><span id="mgMsg" class="muted"></span></div>`);
+  $('modal').querySelector('.modal-box').style.maxWidth = '1100px';
+  $('mgBack').onclick = done;
+  document.querySelectorAll('input[name=mg]').forEach((x) => { x.onchange = () => { $('mgGo').disabled = false; }; });
+  $('mgGo').onclick = async () => {
+    const pick = rows[Number(document.querySelector('input[name=mg]:checked').value)];
+    if (!confirm(`Add the work of "${pick.q.name}" in "${pick.x.title}" (${pick.x.className}) to ${r.name}?\n\nIt is removed from that test and from ${pick.q.name}'s saved work, and kept in ${r.name}'s.`)) return;
+    $('mgGo').disabled = true;
+    try {
+      const d = await tpost('api/exam', { action: 'merge', examId: e.id, studentId: r.studentId, fromExamId: pick.x.id, fromStudentId: pick.q.studentId, remove: true });
+      Object.assign(r, d.result);
+      // the saved work: that test moves from the other student's work to this one's (their dots, their history)
+      try {
+        const [from, to] = await Promise.all([pick.q.studentId, r.studentId].map((id) => tfetch('api/work/' + id).then((q) => (q.ok ? q.json() : null))));
+        const entry = from && from.exams && from.exams[pick.x.id];
+        if (entry && to) {
+          to.exams = to.exams || {};
+          if (!to.exams[pick.x.id]) to.exams[pick.x.id] = { ...entry, mergedFrom: { studentId: pick.q.studentId, name: pick.q.name } };
+          delete from.exams[pick.x.id];
+          await tpost('api/admin', { action: 'put-work', work: to });
+          await tpost('api/admin', { action: 'put-work', work: from });
+        }
+      } catch (err) { /* the result is merged: the saved work is only for the dots and the history */ }
+      await examResults(e.id);
+      done();
+      tnote(`🔀 ${d.parts.length} part${d.parts.length === 1 ? '' : 's'} added to ${r.name}: ${d.parts.map(chName).join(', ') || 'nothing new'}`, 6000);
+    } catch (err) { $('mgMsg').textContent = '⚠ ' + err.message; $('mgGo').disabled = false; }
+  };
+}
 // 🧾 the AI log: every call of this test (saved on the server), newest first
 async function aiLog(e) {
   let d;
@@ -576,16 +626,18 @@ function examViewer(sid, part = 0, back = renderExamResults) {
   openModal(`<div class="ev-top"><div class="ev-head"><button id="evBack">← ${back === renderExamResults ? 'Results' : 'Back'}</button>
       <h2>${esc(r.name)} <span class="muted">· ${esc(e.title)}</span></h2><span style="flex:1"></span>
       ${r.missing || X.fromFile ? '' : `<button id="evAi" title="The AI (OpenAI) reads this student's programs and typed answers: a mark and a short comment for each. You can change the marks">🤖 ${r.ai && Object.keys(r.ai).length ? 'AI marking again' : 'AI marking'}</button>`}
+      ${r.missing || X.fromFile ? '' : `<button id="evMerge" title="This student handed in by mistake and finished in another test (another student's place, another class): add that work to theirs">🔀 Add work from another test</button>`}
       ${r.missing || X.fromFile ? '' : `<button id="evPreview" title="Their correction exactly as they will see it (marks, comments, right answers), before you share it">👁 Student's view</button>`}
       <span class="ev-total">${fmtMark(sheet.total)} / ${fmtMark(sheet.max)} · grade <b>${g7 === undefined ? '—' : g7} / 7</b></span>
       <button id="evPrev"${idx ? '' : ' disabled'} title="Previous student (←)">‹</button>
       <select id="evPick" title="Go to a student">${list.map((x, i) => `<option value="${esc(keyOf(x.r))}"${i === idx ? ' selected' : ''}>${esc(x.r.name)}${x.r.missing ? ' · no result' : ` · ${fmtMark(x.sheet.total)}/${fmtMark(x.sheet.max)}${x.g7 !== undefined ? ' · ' + x.g7 + '/7' : ''}`}</option>`).join('')}</select>
       <button id="evNext"${idx < list.length - 1 ? '' : ' disabled'} title="Next student (→)">›</button><span class="muted">${idx + 1} / ${list.length}</span></div>
-      <nav class="ev-nav">${nav}</nav><div id="evAiMsg" class="ev-ai-msg" hidden></div></div>
+      <nav class="ev-nav">${nav}</nav>${(r.mergedFrom || []).map((m) => `<div class="ev-merged">🔀 Includes the work done in <b>${esc(m.examTitle || 'a test')}</b> (${esc(m.className || '')}) under the name <b>${esc(m.name || '?')}</b>, added ${new Date(m.at * 1000).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${m.parts.map((c) => esc(chName(c))).join(', ') || 'nothing new'}.</div>`).join('')}<div id="evAiMsg" class="ev-ai-msg" hidden></div></div>
     <div class="ev-body">${r.missing ? `<p class="ev-none">${esc(r.name)} has no result for this exam (did not open it, or nothing was sent).</p>` : e.challenges.map(section).join('')}</div>`);
   $('modal').querySelector('.modal-box').style.maxWidth = '1200px';
   const box = $('modal').querySelector('.modal-box');
   $('evBack').onclick = () => { stopExamViewer(); back(); };
+  if ($('evMerge')) $('evMerge').onclick = () => mergeDialog(r, () => { stopExamViewer(); examViewer(sid, 0, back); });
   if ($('evPreview')) $('evPreview').onclick = () => {
     window.open(`correction.html?e=${encodeURIComponent(e.id)}&s=${encodeURIComponent(r.studentId)}&preview=1${g7 !== undefined ? '&g=' + g7 : ''}`, '_blank');
   };
