@@ -188,6 +188,21 @@ function handleExam(e) {
   if (!App.exam) return;
   if (e && e.id === App.exam.id) { if (!CR.examOver) finishExam(); } else leaveExam();
 }
+// The teacher opened the test again for this student (handed in by mistake): back into it, with everything they did
+function reopenExam(examId, t) {
+  const entry = (Progress.data.exams || {})[examId];
+  if (!entry || !entry.done || (entry.reopenedAt || 0) >= t) return;
+  entry.done = null;
+  entry.reopenedAt = t;
+  Progress.log('exam-reopened', null, examId);
+  Progress.persist();
+  if (App.exam && App.exam.id === examId && !App.exam.practice && CR.examOver) {
+    startExam(App.exam);
+    toast('↩ Your teacher opened your test again: you can go on working.', 7000);
+  }
+  // not in the test now: it opens again at the next check of the class (the test is still running, already joined)
+}
+Sync.onReopen = (r) => { if (r && r.examId && Progress.data) reopenExam(r.examId, r.t || 0); };
 // The test opens with the test password of the class (the teacher gives it at the start).
 function askTestCode(e, onOk) {
   openModal(`<h2>📝 Test</h2><p>${e ? `<b>${esc(e.title)}</b> · ${e.minutes} min. ` : ''}Type the <b>test password</b> your teacher gives you.</p>
@@ -212,6 +227,7 @@ function askTestCode(e, onOk) {
       const d = await r.json().catch(() => ({}));
       if (d.finished && Progress.data) { closeModal(); examEntry(d.exam || e).done = Date.now(); joinExam(d.exam || e); return; }
       if (!r.ok) { $('tCodeErr').textContent = d.error || 'The class server does not answer. Try again.'; return; }
+      if (Progress.data && d.exam && ((Progress.data.exams || {})[d.exam.id] || {}).done) Object.assign(examEntry(d.exam), { done: null, reopenedAt: Sync.now() / 1000 }); // opened again by the teacher
       closeModal();
       $('modalClose').onclick = closeModal;
       if (onOk) await onOk(code, d.exam);
@@ -224,7 +240,8 @@ function askTestCode(e, onOk) {
 function joinExam(e) {
   examEntry(e).joined = Date.now();
   Progress.persist();
-  if (!App.exam || App.exam.id !== e.id) startExam(e);
+  // a new test, or this test opened again by the teacher (the end screen of a hand-in is still showing)
+  if (!App.exam || App.exam.id !== e.id || (CR.examOver && !examEntry(e).done)) startExam(e);
 }
 function examEntry(exam = App.exam) {
   const all = Progress.data.exams || (Progress.data.exams = {});

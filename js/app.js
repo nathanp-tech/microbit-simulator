@@ -716,7 +716,7 @@ async function startTest() {
       body: JSON.stringify({ resume: true, className: Progress.data.className, studentId: Progress.data.studentId, name: Progress.data.name }) });
     d = await r.json().catch(() => ({}));
   } catch (e) { /* no network: the password window says so */ }
-  if (r && r.ok && d.exam) { CR.askedExam = d.exam.id; joinExam(d.exam); return; }
+  if (r && r.ok && d.exam) { CR.askedExam = d.exam.id; if (((Progress.data.exams || {})[d.exam.id] || {}).done) Object.assign(examEntry(d.exam), { done: null, reopenedAt: Sync.now() / 1000 }); joinExam(d.exam); return; } // opened again by the teacher
   if (d.finished && d.exam) { examEntry(d.exam).done = Date.now(); joinExam(d.exam); return; }
   if (r && r.status === 404) { const msg = d.error || 'There is no test open for your class right now.'; goHome(); $('wError').textContent = msg; return; }
   askTestCode(null);

@@ -822,7 +822,7 @@ class Api:
             sid, cls = m.group(1), str(params.get('className', '') if g == '*' else g)
             raw = self.r(['GET', P + 'st:' + sid], ['HGET', P + 'classctl', cls or '_none'])
             st = jload(raw[0], {}) or {}
-            return 200, {'validated': st.get('validated', []), 'rev': st.get('rev', 0), 'deleted': bool(st.get('deleted')),
+            return 200, {'validated': st.get('validated', []), 'rev': st.get('rev', 0), 'deleted': bool(st.get('deleted')), 'reopen': st.get('reopen'),
                          'helpDone': st.get('helpDone', 0), 'notesRev': st.get('notesRev', 0), 'classctl': public_ctl(jload(raw[1], {}) or {}), 'now': time.time()}
         m = re.fullmatch(r'/api/notes/([\w-]+)', path)
         if m:
@@ -928,7 +928,8 @@ class Api:
                 st = jload(raw[0], {}) or {}
                 self.class_codes(fresh=True)  # also refreshes the settings (wipedAt)
                 out.update({'validated': st.get('validated', []), 'rev': st.get('rev', 0), 'deleted': bool(st.get('deleted')),
-                            'helpDone': st.get('helpDone', 0), 'notesRev': st.get('notesRev', 0), 'classctl': jload(raw[1], {}) or {}, 'changed': True})
+                            'helpDone': st.get('helpDone', 0), 'notesRev': st.get('notesRev', 0), 'classctl': public_ctl(jload(raw[1], {}) or {}),
+                            'reopen': st.get('reopen'), 'changed': True})
                 if st.get('deleted') or self.wiped_after(data):  # data.createdAt: the database was emptied since
                     return 410, {'error': 'deleted by the teacher', 'deleted': True}
             if work is not None:
@@ -1302,6 +1303,22 @@ class Api:
             if action == 'delete':
                 self.r(['HDEL', P + 'exams', eid], ['DEL', P + 'examres:' + eid])
                 return 200, {'ok': True}
+            if action == 'reopen':
+                # The student handed in by mistake: the teacher opens the test again for them (while it still runs).
+                sid = str(data.get('studentId', ''))
+                if not ID.fullmatch(sid):
+                    return 400, {'error': 'bad request'}
+                if exam.get('stoppedAt') or time.time() > exam['endsAt']:
+                    return 409, {'error': 'This test is over: a student can only go back into a test that is still running.'}
+                res = jload(self.r(['HGET', P + 'examres:' + eid, sid])[0], {}) or {}
+                if not res.get('finishedAt'):
+                    return 200, {'ok': True, 'result': res}
+                res.setdefault('reopened', []).append({'at': time.time(), 'finishedAt': res.pop('finishedAt')})
+                res['updatedAt'] = time.time()
+                st = self.status(sid)
+                st['reopen'] = {'examId': eid, 't': time.time()}  # the student's browser sees it at its next poll
+                self.r(['HSET', P + 'examres:' + eid, sid, json.dumps(res)], ['SET', P + 'st:' + sid, json.dumps(st)])
+                return 200, {'ok': True, 'result': res}
             if action == 'merge':
                 # A student handed in by mistake and finished in another test (another student's place, another class):
                 # that result is added to theirs (eid / studentId). Nothing is lost: a part done in both keeps the best one

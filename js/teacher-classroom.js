@@ -495,7 +495,7 @@ function renderExamResults() {
       ${sheet.items.map((it) => (r.missing ? '<td class="muted">—</td>'
     : `<td><input type="number" class="cell-mark${it.changed ? ' mark-changed' : it.ai !== null ? ' ai-mark' : ''}${!it.submitted && !it.changed ? ' empty' : ''}" data-sid="${esc(r.studentId)}" data-key="${esc(it.key)}" data-max="${it.max}" min="0" max="${it.max}" step="0.5" value="${it.mark}" title="${it.changed ? `Changed by you (automatic: ${fmtMark(it.auto)})` : it.ai !== null ? `AI mark (${it.q === null ? 'automatic checks' : 'answer key'}: ${fmtMark(it.tests)}): type another one to change it` : it.submitted ? 'Automatic mark: type another one to change it' : 'Nothing submitted'}"></td>`)).join('')}
       <td>${r.missing ? '—' : `<button class="linklike" data-exstudent="${esc(r.studentId)}" title="All the answers of this student, with their marks"><b>${fmtMark(sheet.total)}</b></button>`}</td><td>${r.missing ? '—' : `<button class="linklike" data-exstudent="${esc(r.studentId)}" title="All the answers of this student, with their marks"><b class="grade">${g7 === undefined ? '—' : g7}</b></button>`}</td>
-      <td>${r.finishedAt ? new Date(r.finishedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '<span class="muted">—</span>'}</td>
+      <td style="white-space:nowrap">${r.finishedAt ? new Date(r.finishedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + (running && !X.fromFile ? ` <button class="mini" data-reopen="${esc(r.studentId)}" title="Handed in by mistake? Let ${esc(r.name)} go back into the test (everything they did is kept)">↩ Reopen</button>` : '') : (r.reopened || []).length ? '<span class="muted" title="You opened the test again for this student">↩ reopened</span>' : '<span class="muted">—</span>'}</td>
       <td>${awayCell(r)}</td></tr>`).join('')}</tbody></table></div>`);
   $('modal').querySelector('.modal-box').style.maxWidth = '1400px';
   $('exRefresh').onclick = () => (X.fromFile ? renderExamResults() : examResults(e.id));
@@ -541,6 +541,18 @@ function renderExamResults() {
     inp.onkeydown = (ev) => { if (ev.key === 'Enter') inp.blur(); };
   });
   document.querySelectorAll('[data-exstudent]').forEach((b) => { b.onclick = () => examViewer(b.dataset.exstudent, 0); });
+  document.querySelectorAll('[data-reopen]').forEach((b) => { b.onclick = () => reopenStudent(X.results.find((x) => x.studentId === b.dataset.reopen), renderExamResults); });
+}
+// ↩ a student handed in by mistake: they go back into the test (while it still runs), with everything they did
+async function reopenStudent(r, done) {
+  if (!r || !confirm(`Let ${r.name} go back into "${X.exam.title}"?\n\nTheir work is kept. If their page is open, the test comes back by itself within a few seconds; otherwise they open the test again (📝 Test), without the password.`)) return;
+  try {
+    const d = await tpost('api/exam', { action: 'reopen', examId: X.exam.id, studentId: r.studentId });
+    Object.assign(r, d.result);
+    if (!d.result.finishedAt) delete r.finishedAt;
+    tnote(`↩ ${r.name} can go back into the test.`);
+    done();
+  } catch (err) { alert(err.message); }
 }
 
 // The correction links: each student opens their own correction (marks, grade, right answers, a program that works).
@@ -626,6 +638,7 @@ function examViewer(sid, part = 0, back = renderExamResults) {
   openModal(`<div class="ev-top"><div class="ev-head"><button id="evBack">← ${back === renderExamResults ? 'Results' : 'Back'}</button>
       <h2>${esc(r.name)} <span class="muted">· ${esc(e.title)}</span></h2><span style="flex:1"></span>
       ${r.missing || X.fromFile ? '' : `<button id="evAi" title="The AI (OpenAI) reads this student's programs and typed answers: a mark and a short comment for each. You can change the marks">🤖 ${r.ai && Object.keys(r.ai).length ? 'AI marking again' : 'AI marking'}</button>`}
+      ${r.finishedAt && !X.fromFile && !e.stoppedAt && X.now < e.endsAt ? `<button id="evReopen" title="Handed in by mistake? Let them go back into the test (everything they did is kept)">↩ Reopen the test</button>` : ''}
       ${r.missing || X.fromFile ? '' : `<button id="evMerge" title="This student handed in by mistake and finished in another test (another student's place, another class): add that work to theirs">🔀 Add work from another test</button>`}
       ${r.missing || X.fromFile ? '' : `<button id="evPreview" title="Their correction exactly as they will see it (marks, comments, right answers), before you share it">👁 Student's view</button>`}
       <span class="ev-total">${fmtMark(sheet.total)} / ${fmtMark(sheet.max)} · grade <b>${g7 === undefined ? '—' : g7} / 7</b></span>
@@ -637,6 +650,7 @@ function examViewer(sid, part = 0, back = renderExamResults) {
   $('modal').querySelector('.modal-box').style.maxWidth = '1200px';
   const box = $('modal').querySelector('.modal-box');
   $('evBack').onclick = () => { stopExamViewer(); back(); };
+  if ($('evReopen')) $('evReopen').onclick = () => reopenStudent(r, () => { stopExamViewer(); examViewer(sid, 0, back); });
   if ($('evMerge')) $('evMerge').onclick = () => mergeDialog(r, () => { stopExamViewer(); examViewer(sid, 0, back); });
   if ($('evPreview')) $('evPreview').onclick = () => {
     window.open(`correction.html?e=${encodeURIComponent(e.id)}&s=${encodeURIComponent(r.studentId)}&preview=1${g7 !== undefined ? '&g=' + g7 : ''}`, '_blank');
