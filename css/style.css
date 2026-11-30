@@ -512,6 +512,7 @@ tr.away-row td { background: #fde7e9; }
 .cmt-box label { display: block; font-size: 13px; font-weight: 600; color: #173f6b; margin-bottom: 4px; }
 .cmt-box textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid #b9d3f3; border-radius: 6px; resize: vertical; }
 .cmt-actions { display: flex; gap: 8px; align-items: center; min-height: 4px; }
+.pct { font-size: 12px; font-weight: normal; }
 .ai-icon { display: inline-block; margin-left: 4px; font-size: 14px; cursor: help; }
 .ai-icon.part { filter: grayscale(1); opacity: 0.55; }
 .ev-merged { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: #fff4ce; font-size: 13.5px; }
