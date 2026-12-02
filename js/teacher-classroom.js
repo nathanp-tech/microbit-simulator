@@ -502,7 +502,7 @@ function renderExamResults() {
       <div class="hist" title="Grades of this class">${hist.map((n, i) => `<div class="hbar"><span class="hn">${n || ''}</span><div style="height:${Math.round(n / hmax * 60)}px"></div><b>${i + 1}</b></div>`).join('')}</div></div>
     <div class="actions"><button class="primary" id="exReview" title="Go through the questions one by one and change the marks">✏️ Mark question by question</button>
       <button id="exAi" title="After the test: the AI (OpenAI) reads each program handed in and gives a mark and a short comment for the student. You check and change them before sharing">🤖 AI marking</button>
-      <button id="exResume" title="Extra time, another day: the test again for some students only, with their own time; they submit it again">▶ Resume for some students</button>
+      <button id="exResume" title="Extra time, or not done yet, another day: the test for some students only, with their own time; they submit it">▶ Resume for some students</button>
       <button id="exAiLog" title="Every AI marking call of this test: what worked, and the errors">🧾 AI log</button>
       <button id="exVerify" title="Replays every saved program on the official trials (deterministic): checks that nobody changed their score">🔁 Verify by replaying</button>
       <button id="exShare" title="Mark the test first. Then: a text to copy with the link of each student's correction (no password needed)">🔗 Correction links${e.shared ? ' ✓' : ''}</button>
@@ -586,17 +586,20 @@ function ownTime(r) {
 // ▶ Resume for some students: extra time, another day. Only them: the test opens again on their screen (or when they
 // open 📝 Test, no password) with their own time from now, with everything they did; they submit it again.
 function resumeDialog() {
-  const e = X.exam, rows = examRows().filter(({ r }) => r.studentId || !r.missing);
+  const e = X.exam;
+  // a student who has not done the test yet has no result: their id comes from their saved work (class + name)
+  const idOf = (r) => r.studentId || ((T.live || []).find((s) => nkey(s.name) === nkey(r.name) && nkey(s.className) === nkey(e.className)) || {}).studentId || '';
+  const rows = examRows().map((x) => ({ ...x, sid: idOf(x.r) }));
   const t = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const now = Date.now() / 1000, res = e.resumes || {};
-  const line = ({ r, sheet }) => {
-    const x = res[r.studentId], on = x && now < x.until;
-    return `<tr><td>${r.studentId ? `<input type="checkbox" class="rs-pick" value="${esc(r.studentId)}">` : ''}</td><td><b>${esc(r.name)}</b></td>
-      <td>${r.missing ? '<span class="muted">no result</span>' : `${fmtMark(sheet.total)} / ${fmtMark(sheet.max)}`}</td><td>${r.finishedAt ? 'handed in ' + t(r.finishedAt) : r.missing ? '—' : 'not handed in'}</td>
-      <td>${on ? `<b class="own-time">▶ until ${t(x.until)}</b> <button class="mini" data-rsstop="${esc(r.studentId)}">⏹ Stop</button>` : x ? `<span class="muted">resumed ${new Date(x.at * 1000).toLocaleDateString()} ${t(x.at)}, ${x.minutes} min</span>` : ''}</td></tr>`;
+  const line = ({ r, sheet, sid }) => {
+    const x = res[sid], on = x && now < x.until;
+    return `<tr><td>${sid ? `<input type="checkbox" class="rs-pick" value="${esc(sid)}">` : ''}</td><td><b>${esc(r.name)}</b></td>
+      <td>${r.missing ? '<span class="muted">not done yet</span>' : `${fmtMark(sheet.total)} / ${fmtMark(sheet.max)}`}</td><td>${r.finishedAt ? 'handed in ' + t(r.finishedAt) : r.missing ? (sid ? 'can start it' : '<span class="muted">never connected: they log in once, then come back here</span>') : 'not handed in'}</td>
+      <td>${on ? `<b class="own-time">▶ until ${t(x.until)}</b> <button class="mini" data-rsstop="${esc(sid)}">⏹ Stop</button>` : x ? `<span class="muted">resumed ${new Date(x.at * 1000).toLocaleDateString()} ${t(x.at)}, ${x.minutes} min</span>` : ''}</td></tr>`;
   };
   openModal(`<h2>▶ Resume "${esc(e.title)}" for some students · ${esc(e.className)}</h2>
-    <p class="muted">For students with extra time (another day…): tick them, choose their time, then <b>Start now</b>, when they are in front of their computer. The test opens again on their screen (or when they click 📝 Test: no password) with everything they did, and a countdown of their own. They click <b>Submit my test</b> when they have finished; at the end of their time it closes by itself. The other students see nothing.</p>
+    <p class="muted">For students with extra time, or who have not done the test yet (another day…): tick them, choose their time, then <b>Start now</b>, when they are in front of their computer. The test opens again on their screen (or when they click 📝 Test: no password) with everything they did, and a countdown of their own. They click <b>Submit my test</b> when they have finished; at the end of their time it closes by itself. The other students see nothing.</p>
     <div style="overflow-x:auto;max-height:50vh"><table class="cls"><thead><tr><th></th><th>Student</th><th>Marks now</th><th>Test</th><th>Own time</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>
     <div class="actions"><button id="rsBack">← Back to the results</button><label>Time <input type="number" id="rsMin" min="1" max="240" value="20" style="width:64px"> minutes</label>
       <button class="primary" id="rsGo" disabled>▶ Start now</button><span id="rsMsg" class="muted"></span></div>`);
@@ -605,12 +608,13 @@ function resumeDialog() {
   const picked = () => [...document.querySelectorAll('.rs-pick:checked')].map((x) => x.value);
   document.querySelectorAll('.rs-pick').forEach((x) => { x.onchange = () => { $('rsGo').disabled = !picked().length; }; });
   const send = async (action, studentIds, minutes) => {
-    try { const d = await tpost('api/exam', { action, examId: e.id, studentIds, minutes }); X.exam = d.exam; await examResults(e.id); resumeDialog(); }
+    const names = Object.fromEntries(rows.filter((x) => studentIds.includes(x.sid)).map((x) => [x.sid, x.r.name]));
+    try { const d = await tpost('api/exam', { action, examId: e.id, studentIds, minutes, names }); X.exam = d.exam; await examResults(e.id); resumeDialog(); }
     catch (err) { $('rsMsg').textContent = '⚠ ' + err.message; }
   };
   $('rsGo').onclick = () => {
     const ids = picked(), min = Math.max(1, Math.min(240, Number($('rsMin').value) || 20));
-    const names = rows.filter(({ r }) => ids.includes(r.studentId)).map(({ r }) => r.name).join(', ');
+    const names = rows.filter(({ sid }) => ids.includes(sid)).map(({ r }) => r.name).join(', ');
     if (confirm(`Start "${e.title}" again now for ${names}: ${min} minutes each?`)) send('resume', ids, min);
   };
   document.querySelectorAll('[data-rsstop]').forEach((b) => { b.onclick = () => { if (confirm('End their time now? What they did is kept.')) send('resume-stop', [b.dataset.rsstop]); }; });

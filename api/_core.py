@@ -1385,6 +1385,7 @@ class Api:
                     st = self.status(x)
                     if action == 'resume':
                         res = jload(rr, {}) or {'studentId': x, 'className': exam.get('className'), 'challenges': {}}
+                        res['name'] = res.get('name') or clean_text((data.get('names') or {}).get(x), 60)  # not done yet: no result before
                         res['joined'] = res.get('joined') or now
                         if res.get('finishedAt'):
                             res.setdefault('reopened', []).append({'at': now, 'finishedAt': res.pop('finishedAt'), 'minutes': minutes})
