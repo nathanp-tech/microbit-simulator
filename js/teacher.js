@@ -80,8 +80,8 @@ function rowHtml(s, i, stats, source) {
   const modeCell = free ? '🛠️ Free' : '🧭 Challenges';
   const status = source === 'live' ? liveStatus(s) : { cls: '', text: s.lastSavedAt ? new Date(s.lastSavedAt).toLocaleString() : '—' };
   const canValidate = source === 'live' && s.mode === 'guided' && cur && cur.status !== 'validated';
-  return `<tr class="${status.cls === 'wait' ? 'waiting' : status.cls === 'away' ? 'away-row' : ''}">
-    <td>${source === 'live' && T.help.some((h) => h.studentId === s.studentId) ? '<span class="help-badge" title="Asked for help">🙋</span>' : ''}${source === 'live' ? `<span class="pres ${isOnline(s) ? 'on' : 'off'}" title="${isOnline(s) ? 'Connected now' : 'Not connected now'}"></span>` : ''}<b>${esc(s.name)}</b>${s.className && source !== 'live' ? ` <span class="muted">${esc(s.className)}</span>` : ''}</td>
+  return `<tr class="${status.cls === 'wait' ? 'waiting' : status.cls === 'away' ? 'away-row' : ''}${flagClass(s.studentId)}">
+    <td>${source === 'live' && T.help.some((h) => h.studentId === s.studentId) ? '<span class="help-badge" title="Asked for help">🙋</span>' : ''}${source === 'live' ? `<span class="pres ${isOnline(s) ? 'on' : 'off'}" title="${isOnline(s) ? 'Connected now' : 'Not connected now'}"></span>` : ''}<b>${esc(s.name)}</b>${s.className && source !== 'live' ? ` <span class="muted">${esc(s.className)}</span>` : ''}${flagBits(s.studentId, s.name)}</td>
     <td>${modeCell}</td>
     <td>${dotsHtml(s, source + ':' + i)}<span class="muted">${partsDone(s)} / ${CHALLENGES.length}</span></td>
     <td>${free ? `<button class="linklike" data-dot="${source}:${i}" data-ch="free">free programming</button>` : esc(chShort(s.current))}</td>
@@ -201,10 +201,59 @@ async function refreshGrades(force) {
       }
     }
     T.grades = grades;
+    await loadFlags();
     renderBounds();
     renderLive();
   } catch (e) { /* next time */ }
 }
+// ---------- 🏷 The teacher's marks on students: a colour for the row and a short note (left to check…) ----------
+const FLAG_COLORS = [['yellow', '#ffe58a'], ['orange', '#ffc27a'], ['red', '#ff9e9e'], ['green', '#9fe0aa'], ['blue', '#9cc8ff'], ['purple', '#c9b3ff']];
+async function loadFlags() { try { T.flags = (await (await tfetch('api/flags')).json()).flags || {}; } catch (e) { /* next time */ } }
+const flagOf = (sid) => (sid && T.flags && T.flags[sid]) || null;
+const flagClass = (sid) => { const f = flagOf(sid); return f && f.color ? ' flag-' + f.color : ''; };
+// next to the name: the 🏷 button, and the note under it
+function flagBits(sid, name) {
+  if (!sid) return '';
+  const f = flagOf(sid);
+  return ` <button class="flag-btn${f ? ' on' : ''}" data-flag="${esc(sid)}" data-fname="${esc(name || '')}" title="${f && f.note ? esc(f.note) + ' · click to change' : 'Colour this row / add a note (left to check…)'}">🏷</button>${f && f.note ? `<div class="flag-note">📝 ${esc(f.note)}</div>` : ''}`;
+}
+// the small window to choose the colour and write the note (next to the button, the rest of the page stays)
+function flagEditor(btn) {
+  document.querySelectorAll('.flag-pop').forEach((p) => p.remove());
+  const sid = btn.dataset.flag, f = flagOf(sid) || {};
+  const pop = document.createElement('div');
+  pop.className = 'flag-pop';
+  pop.innerHTML = `<b>🏷 ${esc(btn.dataset.fname)}</b><div class="flag-cols"><button class="flag-col none${!f.color ? ' sel' : ''}" data-c="" title="No colour">∅</button>${FLAG_COLORS.map(([c, hex]) => `<button class="flag-col${f.color === c ? ' sel' : ''}" data-c="${c}" style="background:${hex}" title="${c}"></button>`).join('')}</div>
+    <textarea rows="2" maxlength="300" placeholder="Note: what is left to do (only you see it)">${esc(f.note || '')}</textarea>
+    <div class="actions"><button class="mini" data-x="clear">Remove</button><span style="flex:1"></span><button class="mini" data-x="cancel">Cancel</button><button class="mini primary" data-x="save">Save</button></div>`;
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.left)) + 'px';
+  pop.style.top = (r.bottom + 6 + pop.offsetHeight > window.innerHeight ? Math.max(8, r.top - pop.offsetHeight - 6) : r.bottom + 6) + 'px';
+  let color = f.color || '';
+  pop.querySelectorAll('.flag-col').forEach((b) => { b.onclick = () => { color = b.dataset.c; pop.querySelectorAll('.flag-col').forEach((x) => x.classList.toggle('sel', x === b)); }; });
+  const ta = pop.querySelector('textarea');
+  ta.focus();
+  const save = async (c, note) => {
+    try {
+      const d = await tpost('api/flags', { studentId: sid, color: c, note, name: btn.dataset.fname });
+      if (d.flag) T.flags[sid] = d.flag; else delete T.flags[sid];
+      pop.remove();
+      renderLive();
+      if (typeof X !== 'undefined' && X.exam && document.querySelector('.exam-table')) { const box = $('modal').querySelector('.modal-box'), y = box.scrollTop; renderExamResults(); $('modal').querySelector('.modal-box').scrollTop = y; }
+    } catch (err) { alert('Not saved: ' + err.message); }
+  };
+  pop.querySelector('[data-x=save]').onclick = () => save(color, ta.value.trim());
+  pop.querySelector('[data-x=clear]').onclick = () => save('', '');
+  pop.querySelector('[data-x=cancel]').onclick = () => pop.remove();
+  ta.onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); save(color, ta.value.trim()); } if (ev.key === 'Escape') pop.remove(); };
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-flag]');
+  if (b) { e.stopPropagation(); e.preventDefault(); flagEditor(b); return; }
+  if (!e.target.closest('.flag-pop')) document.querySelectorAll('.flag-pop').forEach((p) => p.remove());
+}, true);
+
 // 📏 Grade boundaries on the dashboard: the same for all the classes of a test, typed in marks or in %, ↺ Automatic
 function renderBounds() {
   const box = $('boundsPanel');

@@ -33,6 +33,7 @@ DEFAULT_SETTINGS = {'passScore': 80, 'saveReminderMinutes': 20, 'allowGuided': T
 HOSTED_SYNC = {'syncPushSeconds': 20, 'syncHeartbeatSeconds': 30, 'syncPollSeconds': 10, 'dashboardSeconds': 5}
 HISTORY_MAX = 25        # program versions kept per student and per program
 BACKUP_DAYS = 30
+FLAG_COLORS = ('yellow', 'orange', 'red', 'green', 'blue', 'purple')  # 🏷 the colours of a student's row (teacher only)
 EXAM_GRACE = 90         # seconds after the end of an exam during which results are still accepted
 
 
@@ -364,7 +365,8 @@ AI_PROMPT = '\n'.join([
     '   the guide.',
     '4. Marks are in half marks, from 0 to the maximum. 0 only when nothing of the task is there.',
     '5. Do not take marks away for style, extra blocks or extra things shown, unless they stop the task from working.',
-    '6. feedback: the comment the TEACHER gives to the student, in simple English (level A2), 1 to 3 short sentences:',
+    '6. feedback: the comment the TEACHER gives to the student. Full marks: exactly "Great job!" and nothing else.',
+    '   Otherwise, in simple English (level A2), 1 to 3 short sentences:',
     '   what works, then what to change (with the names of the blocks). Kind and precise. Never give the mark, never',
     '   talk about checks, tests, AI or a computer: write as the teacher.',
     '7. teacherNote: for the teacher, 1 to 3 sentences: the marks part by part (for example "A part 2/2, B part 1/2: wrong',
@@ -689,7 +691,7 @@ class Api:
         return ['HSET', P + 'srev', sid, rev]
 
     def remove_cmds(self, sid):
-        return [['HDEL', P + 'snap', sid], ['HDEL', P + 'srev', sid], ['HDEL', P + 'seen', sid], ['DEL', P + 'work:' + sid, P + 'hist:' + sid, P + 'notes:' + sid], ['HDEL', P + 'help', sid],
+        return [['HDEL', P + 'snap', sid], ['HDEL', P + 'srev', sid], ['HDEL', P + 'seen', sid], ['DEL', P + 'work:' + sid, P + 'hist:' + sid, P + 'notes:' + sid], ['HDEL', P + 'help', sid], ['HDEL', P + 'flags', sid],
                 ['SET', P + 'st:' + sid, json.dumps({'deleted': True})]]
 
     def roster(self):
@@ -888,6 +890,9 @@ class Api:
         if m:
             versions = unpack(self.r(['HGET', P + 'hist:' + m.group(1), m.group(2)])[0], []) or []
             return 200, {'versions': versions}
+        if path == '/api/flags':
+            # 🏷 the teacher's colours and notes on students (a student left to check…): teacher only
+            return 200, {'flags': {k: v for k, v in hash_dict(self.r(['HGETALL', P + 'flags'])[0]).items() if v}}
         if path == '/api/exams':
             exams = sorted((e for e in hash_dict(self.r(['HGETALL', P + 'exams'])[0]).values() if e), key=lambda e: e.get('startedAt', 0), reverse=True)
             return 200, {'exams': exams, 'now': time.time()}
@@ -1201,6 +1206,21 @@ class Api:
             res['markedAt'] = time.time()
             self.r(['HSET', P + 'examres:' + eid, sid, json.dumps(res)])
             return 200, {'ok': True, 'marks': marks}
+        if path == '/api/flags':
+            # 🏷 colour a student's row and / or a short note (what is left to do); nothing: taken off
+            sid = str(data.get('studentId', ''))
+            if not ID.fullmatch(sid):
+                return 400, {'error': 'bad request'}
+            color = str(data.get('color') or '')
+            if color and color not in FLAG_COLORS:
+                return 400, {'error': 'unknown colour'}
+            note = clean_text(data.get('note'), 300)
+            if not color and not note:
+                self.r(['HDEL', P + 'flags', sid])
+                return 200, {'ok': True, 'flag': None}
+            flag = {'color': color, 'note': note, 'at': time.time(), 'name': clean_text(data.get('name'), 60)}
+            self.r(['HSET', P + 'flags', sid, json.dumps(flag)])
+            return 200, {'ok': True, 'flag': flag}
         if path == '/api/exam/comment':
             # The teacher writes / edits the comment of one part for one student (text: null = back to the suggested one).
             eid, sid, key = str(data.get('examId', '')), str(data.get('studentId', '')), str(data.get('key', ''))
@@ -1250,6 +1270,8 @@ class Api:
                     out = ai_mark(clean_text(data.get('task'), 3000), mx, clean_text(data.get('code'), 8000),
                                   clean_text(data.get('solution'), 4000), clean_text(data.get('checks'), 3000), AI_GUIDES.get(cid, ''))
                     found[cid] = {**out, 'mark': max(0.0, min(mx, round(float(out['mark']) * 2) / 2)), 'at': now}
+                    if found[cid]['mark'] >= mx:
+                        found[cid]['feedback'] = 'Great job!'  # full marks: nothing more to say
             except AIError as err:
                 ai_log(False, str(err))
                 return 503, {'error': str(err)}

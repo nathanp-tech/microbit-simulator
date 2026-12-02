@@ -161,6 +161,13 @@ check(r['results'][0].get('marks') == {'c1': 2.5}, 'results keep the changed mar
 res = r['results'][0]['challenges']['c1']; check(res['score'] == 60 and res['program'] == {'a': 1} and res['checks'] == 2, 'results: best score, its program, number of checks', res)
 s, r = call('POST', '/api/exam', {'action': 'merge', 'examId': eid, 'studentId': A, 'fromExamId': eid, 'fromStudentId': B}); check(s in (401, 403), 'a student cannot merge results')
 s, r = call('POST', '/api/exam', {'action': 'merge', 'examId': eid, 'studentId': A, 'fromExamId': eid, 'fromStudentId': A}, teacher=True); check(s == 400, 'a result cannot be merged into itself')
+# 🏷 the teacher's colours and notes on students: teacher only
+s, r = call('POST', '/api/flags', {'studentId': A, 'color': 'yellow', 'note': 'check dice'}); check(s in (401, 403), 'a student cannot colour a row')
+s, r = call('GET', '/api/flags'); check(s in (401, 403), 'a student cannot read the teacher\'s notes')
+s, r = call('POST', '/api/flags', {'studentId': A, 'color': 'pink'}, teacher=True); check(s == 400, 'unknown colour refused')
+s, r = call('POST', '/api/flags', {'studentId': A, 'color': 'yellow', 'note': 'check dice'}, teacher=True); check(s == 200 and r['flag']['color'] == 'yellow', 'teacher colours a row with a note')
+s, r = call('GET', '/api/flags', teacher=True); check(r['flags'].get(A, {}).get('note') == 'check dice', 'the colour and the note are kept', r)
+s, r = call('POST', '/api/flags', {'studentId': A, 'color': '', 'note': ''}, teacher=True); s, r = call('GET', '/api/flags', teacher=True); check(A not in r['flags'], 'taken off')
 # the teacher's comment of a part (it replaces the AI's suggestion), shown in the correction
 s, r = call('POST', '/api/exam/comment', {'examId': eid, 'studentId': A, 'key': 'c1', 'text': 'Nice'}); check(s in (401, 403), 'a student cannot write a comment')
 s, r = call('POST', '/api/exam/comment', {'examId': eid, 'studentId': A, 'key': 'c1', 'text': 'Good job: <b>B</b> next time'}, teacher=True); check(s == 200 and r['comments'].get('c1'), 'teacher writes a comment', r)

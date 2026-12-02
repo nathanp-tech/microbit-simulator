@@ -517,6 +517,22 @@ tr.away-row td { background: #fde7e9; }
 .bounds-panel { padding: 10px 14px; }
 .bounds-group + .bounds-group { margin-top: 10px; border-top: 1px solid #e3e6ee; padding-top: 10px; }
 .bounds-head { margin-bottom: 2px; }
+/* 🏷 the teacher's colours on students' rows */
+tr.flag-yellow > td { background: #fff6c9 !important; }
+tr.flag-orange > td { background: #ffe6c7 !important; }
+tr.flag-red > td { background: #ffdede !important; }
+tr.flag-green > td { background: #ddf5e1 !important; }
+tr.flag-blue > td { background: #dcebff !important; }
+tr.flag-purple > td { background: #ece3ff !important; }
+.flag-btn { border: none; background: none; cursor: pointer; font-size: 13px; padding: 0 2px; opacity: 0.25; }
+tr:hover .flag-btn, .flag-btn.on { opacity: 1; }
+.flag-note { font-size: 12px; color: #5a4a00; font-style: italic; max-width: 260px; white-space: normal; }
+.flag-pop { position: fixed; z-index: 100000; background: #fff; border: 1px solid #ccd; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); padding: 10px; width: 280px; }
+.flag-pop textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; margin: 6px 0; }
+.flag-cols { display: flex; gap: 6px; margin-top: 6px; }
+.flag-col { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #ccd; cursor: pointer; padding: 0; }
+.flag-col.none { background: #fff; color: #889; font-size: 13px; }
+.flag-col.sel { box-shadow: 0 0 0 2px #3454d1; }
 .bonus-note { background: #fff6d6; border: 1px solid #f1dc8f; border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; }
 .sb-m.bonus { background: #fff1c2; color: #7a5a00; }
 .fb-bonus { font-size: 0.75em; color: #7a5a00; background: #fff1c2; border-radius: 8px; padding: 1px 6px; }
