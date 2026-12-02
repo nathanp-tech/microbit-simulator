@@ -89,8 +89,34 @@ function rowHtml(s, i, stats, source) {
     <td>${nb(free ? s.free && s.free.runs : cur && cur.runs) || 0}</td>
     <td>${source === 'live' ? gradeCell(s) : !free && cur && nb(cur.bestScore) !== null ? nb(cur.bestScore) + ' %' : '—'}</td>
     <td class="st ${status.cls}">${status.text}</td>
-    <td style="white-space:nowrap">${canValidate ? `<button class="mini" data-validate="${i}" title="Mark this challenge as passed and unlock the next one">Unlock next</button> ` : ''}${source === 'live' ? `<button class="mini primary" data-watch="${i}" title="See their blocks live and run their program">👁 View</button> <button class="mini" data-reset="${i}" title="Clear this student: everything is deleted, they are logged out and start again">↺</button> ` : ''}<button class="mini" data-details="${i}" data-src="${source}">Details</button></td>
+    <td style="white-space:nowrap">${canValidate ? `<button class="mini" data-validate="${i}" title="Mark this challenge as passed and unlock the next one">Unlock next</button> ` : ''}${source === 'live' ? `<button class="mini primary" data-watch="${i}" title="See their blocks live and run their program">👁 View</button> <button class="mini" data-reset="${i}" title="Clear this student: everything is deleted, they are logged out and start again">↺</button> ` : ''}${source === 'live' ? testButton(s) : ''}<button class="mini" data-details="${i}" data-src="${source}">Details</button></td>
   </tr>`;
+}
+// ▶ Test on a student's row: the latest test of their class for this student only (not done yet, extra time, another
+// day): their own time, no password; ⏹ while it runs
+function testButton(s) {
+  const e = s.studentId && T.latest && T.latest[s.className];
+  if (!e) return '';
+  const own = (e.resumes || {})[s.studentId], now = Date.now() / 1000;
+  if (own && now < own.until) {
+    const t = new Date(own.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return `<button class="mini own-time" data-teststop="${esc(s.studentId)}" title="${esc(e.title)}: their own time until ${t}. Click to end it now (what they did is kept)">⏹ until ${t}</button> `;
+  }
+  return `<button class="mini" data-teststart="${esc(s.studentId)}" title="Start &quot;${esc(e.title)}&quot; for ${esc(s.name)} only (not done yet, extra time…): their own time, no password, everything they did is kept">▶ Test</button> `;
+}
+async function testAction(sid, start) {
+  const s = T.live.find((x) => x.studentId === sid), e = s && T.latest && T.latest[s.className];
+  if (!e) return;
+  let minutes = 0;
+  if (start) {
+    const m = prompt(`Start "${e.title}" now for ${s.name} only.\n\nTheir time (minutes):`, '20');
+    if (m === null) return;
+    minutes = Math.max(1, Math.min(240, Math.round(Number(m)) || 20));
+  } else if (!confirm(`End ${s.name}'s time now? What they did is kept.`)) return;
+  try {
+    await tpost('api/exam', { action: start ? 'resume' : 'resume-stop', examId: e.id, studentIds: [sid], minutes, names: { [sid]: s.name } });
+    await refreshGrades(true);
+  } catch (err) { alert(err.message); }
 }
 
 // ---------- Live class ----------
@@ -188,6 +214,7 @@ async function refreshGrades(force) {
     for (const e of d.exams || []) if (!latest[e.className] || e.startedAt > latest[e.className].startedAt) latest[e.className] = e;
     const grades = {};
     T.boundsGroups = [];
+    T.latest = latest; // the latest test of each class (▶ Test on a student's row)
     const all = await Promise.all(Object.values(latest).map(async (e) => ({ exam: e, results: ((await (await tfetch('api/exam/results?examId=' + encodeURIComponent(e.id))).json()).results) || [] })));
     for (const { exam: e, results } of all) {
       // the grade boundaries come from the raw totals of every class that took the same test
@@ -924,6 +951,8 @@ function init() {
     if (w) watchStudent(T.live[Number(w.dataset.watch)].studentId);
     const gr = e.target.closest('[data-grade]');
     if (gr) openStudentExam(gr.dataset.grade, gr.dataset.sid);
+    const ts = e.target.closest('[data-teststart],[data-teststop]');
+    if (ts) { testAction(ts.dataset.teststart || ts.dataset.teststop, !!ts.dataset.teststart); return; }
     const d = e.target.closest('[data-details]');
     if (d) {
       const snap = T.live[Number(d.dataset.details)];
