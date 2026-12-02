@@ -187,15 +187,54 @@ async function refreshGrades(force) {
     const latest = {};
     for (const e of d.exams || []) if (!latest[e.className] || e.startedAt > latest[e.className].startedAt) latest[e.className] = e;
     const grades = {};
+    T.boundsGroups = [];
     const all = await Promise.all(Object.values(latest).map(async (e) => ({ exam: e, results: ((await (await tfetch('api/exam/results?examId=' + encodeURIComponent(e.id))).json()).results) || [] })));
     for (const { exam: e, results } of all) {
       // the grade boundaries come from the raw totals of every class that took the same test
       const g7 = examGrades(e, results, poolTotals(e, all.filter((o) => sameTest(o.exam, e)), results));
       for (const res of results) grades[res.studentId] = { ...markSheet(e.challenges, res), g7: g7[res.studentId], title: e.title, examId: e.id, className: e.className, ai: aiStatus(e.challenges, res) };
+      // one boundaries panel per test (the classes that took the same test share it)
+      if (!T.boundsGroups.some((gr) => sameTest(gr.exam, e))) {
+        const same = all.filter((o) => sameTest(o.exam, e));
+        const pool = poolTotals(e, same, results);
+        T.boundsGroups.push({ exam: e, classes: same.map((o) => ({ name: o.exam.className, n: doneResults(o.results).length })), pool, bd: examBounds(e, results, pool), max: examMax(e) });
+      }
     }
     T.grades = grades;
+    renderBounds();
     renderLive();
   } catch (e) { /* next time */ }
+}
+// 📏 Grade boundaries on the dashboard: the same for all the classes of a test, typed in marks or in %, ↺ Automatic
+function renderBounds() {
+  const box = $('boundsPanel');
+  if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // being typed in: not now
+  const groups = (T.boundsGroups || []).filter((gr) => gr.pool.length);
+  box.hidden = !groups.length;
+  if (!groups.length) return;
+  const fm = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
+  box.innerHTML = groups.map((gr, k) => {
+    const { bd, max, pool } = gr, hist = [1, 2, 3, 4, 5, 6, 7].map((g) => pool.filter((t) => gradeOf(t, bd.bounds) === g).length);
+    return `<div class="bounds-group" data-bg="${k}"><div class="bounds-head"><b>📏 Grade boundaries · ${esc(gr.exam.title)}</b> <span class="muted">the same for ${gr.classes.map((c) => `${esc(c.name)} (${c.n})`).join(', ')} · out of ${fm(max)}</span></div>
+      <div class="muted">${bd.manual ? '✎ Set by you, for every class of this test.' : `Automatic: the standard ${BOUNDS_PCT.join(' / ')} % ${bd.scale < 1 ? `× ${bd.scale.toFixed(2)} (the best 10 % of all classes scored ${fm(Math.round(bd.top * 10) / 10)} / ${fm(max)}, not 90 %)` : '(the best 10 % of all classes reached 90 %)'}. Type a mark or a % to change them.`}</div>
+      <table class="bounds"><tr><th>Grade</th>${[2, 3, 4, 5, 6, 7].map((g) => `<th>${g}</th>`).join('')}<th></th></tr>
+        <tr><th>From (marks)</th>${bd.bounds.map((b, i) => `<td><input type="number" class="bd-in" data-i="${i}" min="0" max="${max}" step="0.5" value="${b}"></td>`).join('')}<td>${bd.manual ? '<button class="mini bd-auto">↺ Automatic</button>' : ''}</td></tr>
+        <tr><th>or in %</th>${bd.bounds.map((b, i) => `<td><input type="number" class="bd-pct" data-i="${i}" min="0" max="100" step="1" value="${max ? Math.round(b / max * 1000) / 10 : 0}"> %</td>`).join('')}<td class="bd-msg muted"></td></tr></table>
+      <div class="muted">${pool.length} students · grades of all classes: ${hist.map((n, i) => `<b>${i + 1}</b>: ${n}`).join(' · ')}</div></div>`;
+  }).join('');
+  box.querySelectorAll('.bounds-group').forEach((el) => {
+    const gr = groups[Number(el.dataset.bg)], max = gr.max, msg = el.querySelector('.bd-msg');
+    const save = async (bounds) => {
+      if (bounds && bounds.some((v, i) => i && v <= bounds[i - 1])) { msg.textContent = '⚠ Each grade needs more than the one before.'; return; }
+      msg.textContent = 'saving…';
+      try { await tpost('api/exam', { action: 'bounds', examId: gr.exam.id, bounds }); await refreshGrades(true); } catch (err) { msg.textContent = '⚠ ' + err.message; }
+    };
+    const marks = () => [...el.querySelectorAll('.bd-in')].map((x) => Math.max(0, Math.min(max, halfMark(Number(x.value) || 0))));
+    el.querySelectorAll('.bd-in').forEach((x) => { x.onchange = () => save(marks()); });
+    el.querySelectorAll('.bd-pct').forEach((x) => { x.onchange = () => { const b = marks(); b[Number(x.dataset.i)] = Math.max(0, Math.min(max, halfMark((Number(x.value) || 0) / 100 * max))); save(b); }; });
+    const auto = el.querySelector('.bd-auto');
+    if (auto) auto.onclick = () => save(null);
+  });
 }
 function gradeCell(s) {
   const g = (T.grades || {})[s.studentId];
