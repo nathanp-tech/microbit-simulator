@@ -1208,8 +1208,9 @@ class Api:
             return 200, {'ok': True, 'marks': marks}
         if path == '/api/flags':
             # 🏷 colour a student's row and / or a short note (what is left to do); nothing: taken off
-            sid = str(data.get('studentId', ''))
-            if not ID.fullmatch(sid):
+            # the key: "name:<class>:<name>" (also a student who never connected), or a student id
+            sid = str(data.get('key') or data.get('studentId') or '')
+            if not (ID.fullmatch(sid) or (sid.startswith('name:') and 6 < len(sid) <= 100 and '\n' not in sid)):
                 return 400, {'error': 'bad request'}
             color = str(data.get('color') or '')
             if color and color not in FLAG_COLORS:

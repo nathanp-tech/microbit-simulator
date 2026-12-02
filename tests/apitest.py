@@ -168,6 +168,8 @@ s, r = call('POST', '/api/flags', {'studentId': A, 'color': 'pink'}, teacher=Tru
 s, r = call('POST', '/api/flags', {'studentId': A, 'color': 'yellow', 'note': 'check dice'}, teacher=True); check(s == 200 and r['flag']['color'] == 'yellow', 'teacher colours a row with a note')
 s, r = call('GET', '/api/flags', teacher=True); check(r['flags'].get(A, {}).get('note') == 'check dice', 'the colour and the note are kept', r)
 s, r = call('POST', '/api/flags', {'studentId': A, 'color': '', 'note': ''}, teacher=True); s, r = call('GET', '/api/flags', teacher=True); check(A not in r['flags'], 'taken off')
+s, r = call('POST', '/api/flags', {'key': 'name:Tech5ENa:georgi', 'color': 'red', 'note': 'test not done yet'}, teacher=True); check(s == 200, 'a student who never connected can be marked too (class + name)', r)
+s, r = call('POST', '/api/flags', {'key': 'bad key!', 'color': 'red'}, teacher=True); check(s == 400, 'a wrong key refused')
 # the teacher's comment of a part (it replaces the AI's suggestion), shown in the correction
 s, r = call('POST', '/api/exam/comment', {'examId': eid, 'studentId': A, 'key': 'c1', 'text': 'Nice'}); check(s in (401, 403), 'a student cannot write a comment')
 s, r = call('POST', '/api/exam/comment', {'examId': eid, 'studentId': A, 'key': 'c1', 'text': 'Good job: <b>B</b> next time'}, teacher=True); check(s == 200 and r['comments'].get('c1'), 'teacher writes a comment', r)

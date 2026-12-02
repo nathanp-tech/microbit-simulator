@@ -80,8 +80,8 @@ function rowHtml(s, i, stats, source) {
   const modeCell = free ? '🛠️ Free' : '🧭 Challenges';
   const status = source === 'live' ? liveStatus(s) : { cls: '', text: s.lastSavedAt ? new Date(s.lastSavedAt).toLocaleString() : '—' };
   const canValidate = source === 'live' && s.mode === 'guided' && cur && cur.status !== 'validated';
-  return `<tr class="${status.cls === 'wait' ? 'waiting' : status.cls === 'away' ? 'away-row' : ''}${flagClass(s.studentId)}">
-    <td>${source === 'live' && T.help.some((h) => h.studentId === s.studentId) ? '<span class="help-badge" title="Asked for help">🙋</span>' : ''}${source === 'live' ? `<span class="pres ${isOnline(s) ? 'on' : 'off'}" title="${isOnline(s) ? 'Connected now' : 'Not connected now'}"></span>` : ''}<b>${esc(s.name)}</b>${s.className && source !== 'live' ? ` <span class="muted">${esc(s.className)}</span>` : ''}${flagBits(s.studentId, s.name)}</td>
+  return `<tr class="${status.cls === 'wait' ? 'waiting' : status.cls === 'away' ? 'away-row' : ''}${flagClass(s.studentId, s.className, s.name)}">
+    <td>${source === 'live' && T.help.some((h) => h.studentId === s.studentId) ? '<span class="help-badge" title="Asked for help">🙋</span>' : ''}${source === 'live' ? `<span class="pres ${isOnline(s) ? 'on' : 'off'}" title="${isOnline(s) ? 'Connected now' : 'Not connected now'}"></span>` : ''}<b>${esc(s.name)}</b>${s.className && source !== 'live' ? ` <span class="muted">${esc(s.className)}</span>` : ''}${flagBits(s.studentId, s.name, s.className)}</td>
     <td>${modeCell}</td>
     <td>${dotsHtml(s, source + ':' + i)}<span class="muted">${partsDone(s)} / ${CHALLENGES.length}</span></td>
     <td>${free ? `<button class="linklike" data-dot="${source}:${i}" data-ch="free">free programming</button>` : esc(chShort(s.current))}</td>
@@ -209,18 +209,21 @@ async function refreshGrades(force) {
 // ---------- 🏷 The teacher's marks on students: a colour for the row and a short note (left to check…) ----------
 const FLAG_COLORS = [['yellow', '#ffe58a'], ['orange', '#ffc27a'], ['red', '#ff9e9e'], ['green', '#9fe0aa'], ['blue', '#9cc8ff'], ['purple', '#c9b3ff']];
 async function loadFlags() { try { T.flags = (await (await tfetch('api/flags')).json()).flags || {}; } catch (e) { /* next time */ } }
-const flagOf = (sid) => (sid && T.flags && T.flags[sid]) || null;
-const flagClass = (sid) => { const f = flagOf(sid); return f && f.color ? ' flag-' + f.color : ''; };
+// the key of a mark: the class and the name (also for a student who never connected), else the student id
+const flagKey = (sid, cls, name) => (name && cls ? `name:${cls}:${nkey(name)}` : sid || '');
+const flagOf = (sid, cls, name) => (T.flags && ((name && cls && T.flags[flagKey(null, cls, name)]) || (sid && T.flags[sid]))) || null;
+const flagClass = (sid, cls, name) => { const f = flagOf(sid, cls, name); return f && f.color ? ' flag-' + f.color : ''; };
 // next to the name: the 🏷 button, and the note under it
-function flagBits(sid, name) {
-  if (!sid) return '';
-  const f = flagOf(sid);
-  return ` <button class="flag-btn${f ? ' on' : ''}" data-flag="${esc(sid)}" data-fname="${esc(name || '')}" title="${f && f.note ? esc(f.note) + ' · click to change' : 'Colour this row / add a note (left to check…)'}">🏷</button>${f && f.note ? `<div class="flag-note">📝 ${esc(f.note)}</div>` : ''}`;
+function flagBits(sid, name, cls) {
+  const key = flagKey(sid, cls, name);
+  if (!key) return '';
+  const f = flagOf(sid, cls, name);
+  return ` <button class="flag-btn${f ? ' on' : ''}" data-flag="${esc(key)}" data-fsid="${esc(sid || '')}" data-fname="${esc(name || '')}" title="${f && f.note ? esc(f.note) + ' · click to change' : 'Colour this row / add a note (left to check…)'}">🏷</button>${f && f.note ? `<div class="flag-note">📝 ${esc(f.note)}</div>` : ''}`;
 }
 // the small window to choose the colour and write the note (next to the button, the rest of the page stays)
 function flagEditor(btn) {
   document.querySelectorAll('.flag-pop').forEach((p) => p.remove());
-  const sid = btn.dataset.flag, f = flagOf(sid) || {};
+  const sid = btn.dataset.flag, f = (T.flags || {})[sid] || (btn.dataset.fsid && (T.flags || {})[btn.dataset.fsid]) || {};
   const pop = document.createElement('div');
   pop.className = 'flag-pop';
   pop.innerHTML = `<b>🏷 ${esc(btn.dataset.fname)}</b><div class="flag-cols"><button class="flag-col none${!f.color ? ' sel' : ''}" data-c="" title="No colour">∅</button>${FLAG_COLORS.map(([c, hex]) => `<button class="flag-col${f.color === c ? ' sel' : ''}" data-c="${c}" style="background:${hex}" title="${c}"></button>`).join('')}</div>
@@ -236,8 +239,11 @@ function flagEditor(btn) {
   ta.focus();
   const save = async (c, note) => {
     try {
-      const d = await tpost('api/flags', { studentId: sid, color: c, note, name: btn.dataset.fname });
+      const d = await tpost('api/flags', { key: sid, color: c, note, name: btn.dataset.fname });
       if (d.flag) T.flags[sid] = d.flag; else delete T.flags[sid];
+      // a mark saved earlier under the student id: now under the class and name
+      const old = btn.dataset.fsid;
+      if (old && old !== sid && T.flags[old]) { await tpost('api/flags', { key: old, color: '', note: '' }); delete T.flags[old]; }
       pop.remove();
       renderLive();
       if (typeof X !== 'undefined' && X.exam && document.querySelector('.exam-table')) { const box = $('modal').querySelector('.modal-box'), y = box.scrollTop; renderExamResults(); $('modal').querySelector('.modal-box').scrollTop = y; }
@@ -348,7 +354,7 @@ function renderLive() {
     help += rows.filter((r) => r.i >= 0 && analyzeStudent(r.s, stats).level === 'help').length;
     html += `${gi ? '<tr class="grp-gap"><td colspan="9"></td></tr>' : ''}<tr class="grp"><td colspan="9"><div class="grp-row">🏫 ${esc(classLabel(c))} <span class="grp-count${on ? ' on' : ''}">${on} / ${rows.length} connected</span>${c ? classCtlHtml(c) : ''}</div></td></tr>`;
     html += rows.map((r) => (r.i >= 0 ? rowHtml(r.s, r.i, stats, 'live')
-      : `<tr class="absent"><td><span class="pres never" title="Never connected"></span><b>${esc(r.s.name)}</b></td><td colspan="6"></td><td class="st off">○ Not connected yet</td><td></td></tr>`)).join('');
+      : `<tr class="absent${flagClass(null, r.s.className, r.s.name)}"><td><span class="pres never" title="Never connected"></span><b>${esc(r.s.name)}</b>${flagBits(null, r.s.name, r.s.className)}</td><td colspan="6"></td><td class="st off">○ Not connected yet</td><td></td></tr>`)).join('');
   });
   $('liveRows').innerHTML = html || '<tr><td colspan="9" class="muted">No student in this class.</td></tr>';
   $('classKpis').innerHTML = `<span class="kpi"><b>${online} / ${total}</b>connected</span><span class="kpi"><b>${help}</b>need help</span>`;
