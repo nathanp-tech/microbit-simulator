@@ -42,6 +42,9 @@ function renderProgramInto(div, program, scale = 0.8) {
   div.innerHTML = '';
   const w = Blockly.inject(div, { readOnly: true, renderer: 'makecode', theme: MB_THEME, media: 'lib/blockly/media/', sounds: false,
     move: { scrollbars: false, drag: false, wheel: false }, zoom: { controls: false, wheel: false, startScale: scale } });
+  // a read-only workspace has "fixed edges": Blockly would push every block back to the top of the view, on top of each
+  // other. Here the frame is sized to the blocks, so they stay where the student left them.
+  try { w.getMetricsManager().hasFixedEdges = () => false; } catch (e) { /* older Blockly */ }
   try { Blockly.serialization.workspaces.load(program, w); } catch (e) { div.textContent = 'This program cannot be shown.'; return w; }
   // Blockly draws (and may move) the blocks a moment after loading: the frame is measured again then, and the blocks are
   // pinned in it (a resize of the page must not move them)
@@ -51,8 +54,7 @@ function renderProgramInto(div, program, scale = 0.8) {
     try { if (Blockly.renderManagement && Blockly.renderManagement.finishQueuedRenders) Blockly.renderManagement.finishQueuedRenders(); } catch (e) { /* older Blockly */ }
     // blocks left on top of each other by the student (an event dropped over a forever…): shown one under the other,
     // like "Clean up blocks" (only on this screen: their program is not changed)
-    if (!w.tidied) {
-      w.tidied = true;
+    {  // checked at each measure: the blocks get their real size a moment after loading
       const boxes = w.getTopBlocks(false).map((b) => b.getBoundingRectangle());
       const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
       if (boxes.some((a, i) => boxes.some((b, j) => j > i && hit(a, b)))) {
@@ -76,6 +78,7 @@ function renderProgramInto(div, program, scale = 0.8) {
   fit();
   requestAnimationFrame(fit);
   setTimeout(fit, 300);
+  setTimeout(fit, 1200);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
   return w;
 }
