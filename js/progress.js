@@ -285,7 +285,7 @@ const Sync = {
   // Server time (ms): exam countdowns use the server clock, not the student's computer clock.
   serverOffset: 0,
   now() { return Date.now() + this.serverOffset; },
-  applyStatus({ validated, rev, deleted, helpDone, notesRev, reopen }) {
+  applyStatus({ validated, rev, deleted, helpDone, notesRev, reopen, resume }) {
     if (!Progress.data) return;
     if (deleted) { if (this.onDeleted) this.onDeleted(); return; }
     if (rev > (Progress.data.adminRev || 0)) { if (this.onRemoteChange) this.onRemoteChange(); return; }
@@ -293,6 +293,7 @@ const Sync = {
     if (helpDone && this.onHelpDone) this.onHelpDone(helpDone);
     if (notesRev !== undefined && notesRev !== this.notesRev && this.onNotesRev) { this.notesRev = notesRev; this.onNotesRev(notesRev); }
     if (reopen && this.onReopen) this.onReopen(reopen);
+    if (this.onResume) this.onResume(resume || null);
   },
   notesRev: undefined,
   // Small calls for the classroom features (js/classroom.js). They fail silently offline.

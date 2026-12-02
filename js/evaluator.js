@@ -151,13 +151,15 @@ function gradeQuiz(ch, answers) {
 // (score % × marks) or from the answer, rounded to half marks. The teacher can change any mark (res.marks[key]).
 const halfMark = (x) => Math.round(x * 2) / 2;
 const chMarks = (ch) => (ch.quiz ? ch.questions.reduce((a, q) => a + (q.marks || 1), 0) : ch.marks || 4);
+// "5 marks", or "5 bonus marks" for a bonus part (not counted in the maximum: a student gets 100 % without it)
+const marksLabel = (ch) => `${chMarks(ch)}${ch.bonus ? ' bonus' : ''} mark${chMarks(ch) === 1 ? '' : 's'}`;
 function examItems(challengeIds) {
   const items = [];
   for (const id of challengeIds) {
     const ch = CHALLENGES.find((c) => c.id === id);
     if (!ch) { items.push({ key: id, chId: id, q: null, label: id, short: id, max: 0 }); continue; }
     if (ch.quiz) ch.questions.forEach((q, i) => items.push({ key: `${id}#${i}`, chId: id, q: i, label: `Quiz ${i + 1}: ${q.q}`, short: `Q${i + 1}`, max: q.marks || 1 }));
-    else items.push({ key: id, chId: id, q: null, label: ch.title, short: ch.title, max: ch.marks || 4 });
+    else items.push({ key: id, chId: id, q: null, label: ch.title + (ch.bonus ? ' (bonus)' : ''), short: ch.title, max: ch.marks || 4, bonus: !!ch.bonus });
   }
   return items;
 }
@@ -187,9 +189,12 @@ function markSheet(challengeIds, res) {
     const has = Object.prototype.hasOwnProperty.call(over, it.key) && over[it.key] !== null;
     return { ...it, submitted: !!c, auto, tests, ai, mark: has ? Number(over[it.key]) : auto, changed: has };
   });
-  const total = items.reduce((a, i) => a + i.mark, 0), max = items.reduce((a, i) => a + i.max, 0);
+  // a bonus part is not in the maximum: its marks make up for marks lost elsewhere, up to the maximum (100 %)
+  const max = items.filter((i) => !i.bonus).reduce((a, i) => a + i.max, 0);
+  const raw = items.reduce((a, i) => a + i.mark, 0), bonus = items.filter((i) => i.bonus).reduce((a, i) => a + i.mark, 0);
+  const total = Math.min(max, raw);
   const pct = max ? Math.round(total / max * 100) : 0;
-  return { items, total, max, pct, grade: swissGrade(pct) };
+  return { items, total, max, pct, grade: swissGrade(pct), raw, bonus };
 }
 
 // ---------- 🤖 Marked by the AI? ----------
@@ -224,7 +229,7 @@ function aiIcon(st) {
 // same proportion (never below half). The teacher can type other boundaries (exam.bounds, the same for all classes).
 const BOUNDS_PCT = [25, 40, 50, 60, 70, 80];
 const doneResults = (results) => results.filter((r) => r && Object.keys(r.challenges || {}).length + Object.keys(r.marks || {}).length > 0);
-const examMax = (exam) => examItems(exam.challenges).reduce((a, i) => a + i.max, 0);
+const examMax = (exam) => examItems(exam.challenges).filter((i) => !i.bonus).reduce((a, i) => a + i.max, 0);
 function suggestBounds(totals, max) {
   const t = totals.slice().sort((a, b) => b - a);
   const k = Math.max(1, Math.ceil(t.length * 0.1));

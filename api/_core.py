@@ -546,6 +546,16 @@ class Api:
     def status(self, sid):
         return jload(self.r(['GET', P + 'st:' + sid])[0], {}) or {}
 
+    def personal_exam(self, st):
+        # the test resumed for this student only (extra time, another day): the public test with their own end time
+        r = (st or {}).get('resume')
+        if not r or time.time() > (r.get('until') or 0):
+            return None
+        exam = jload(self.r(['HGET', P + 'exams', str(r.get('examId'))])[0])
+        if not exam:
+            return None
+        return {**public_exam(exam), 'endsAt': r['until'], 'stoppedAt': None, 'active': True, 'personal': True, 't': r.get('t')}
+
     def update_status(self, sid, **changes):
         st = self.status(sid)
         st.update(changes)
@@ -822,7 +832,7 @@ class Api:
             sid, cls = m.group(1), str(params.get('className', '') if g == '*' else g)
             raw = self.r(['GET', P + 'st:' + sid], ['HGET', P + 'classctl', cls or '_none'])
             st = jload(raw[0], {}) or {}
-            return 200, {'validated': st.get('validated', []), 'rev': st.get('rev', 0), 'deleted': bool(st.get('deleted')), 'reopen': st.get('reopen'),
+            return 200, {'validated': st.get('validated', []), 'rev': st.get('rev', 0), 'deleted': bool(st.get('deleted')), 'reopen': st.get('reopen'), 'resume': self.personal_exam(st),
                          'helpDone': st.get('helpDone', 0), 'notesRev': st.get('notesRev', 0), 'classctl': public_ctl(jload(raw[1], {}) or {}), 'now': time.time()}
         m = re.fullmatch(r'/api/notes/([\w-]+)', path)
         if m:
@@ -929,7 +939,7 @@ class Api:
                 self.class_codes(fresh=True)  # also refreshes the settings (wipedAt)
                 out.update({'validated': st.get('validated', []), 'rev': st.get('rev', 0), 'deleted': bool(st.get('deleted')),
                             'helpDone': st.get('helpDone', 0), 'notesRev': st.get('notesRev', 0), 'classctl': public_ctl(jload(raw[1], {}) or {}),
-                            'reopen': st.get('reopen'), 'changed': True})
+                            'reopen': st.get('reopen'), 'resume': self.personal_exam(st), 'changed': True})
                 if st.get('deleted') or self.wiped_after(data):  # data.createdAt: the database was emptied since
                     return 410, {'error': 'deleted by the teacher', 'deleted': True}
             if work is not None:
@@ -1031,6 +1041,9 @@ class Api:
             ctl = jload(self.r(['HGET', P + 'classctl', cls or '_none'])[0], {}) or {}
             exam = ctl.get('exam') or {}
             if not exam.get('active') or time.time() > exam.get('endsAt', 0):
+                own = ID.fullmatch(str(data.get('studentId') or '')) and self.personal_exam(self.status(str(data['studentId'])))
+                if own and (g == '*' or own.get('className') == g):
+                    return 200, {'ok': True, 'exam': own}  # resumed by the teacher for this student: no password
                 return 404, {'error': 'There is no test open for your class right now.'}
             given = re.sub(r'\s+', '', str(data.get('testCode') or ''))
             sid = str(data.get('studentId') or '')
@@ -1077,7 +1090,9 @@ class Api:
             if not exam or chid not in exam.get('challenges', []) or (g != '*' and exam.get('className') != g):
                 return 404, {'error': 'no such exam'}
             if time.time() > (exam.get('stoppedAt') or exam['endsAt']) + EXAM_GRACE:
-                return 409, {'error': 'the exam is over'}
+                own = (self.status(sid).get('resume') or {})
+                if own.get('examId') != eid or time.time() > (own.get('until') or 0) + EXAM_GRACE:
+                    return 409, {'error': 'the exam is over'}
             if g != '*' and not res.get('joined'):
                 return 403, {'error': 'open the test with its password first'}
             if res.get('finishedAt'):
@@ -1333,6 +1348,36 @@ class Api:
                 st['reopen'] = {'examId': eid, 't': time.time()}  # the student's browser sees it at its next poll
                 self.r(['HSET', P + 'examres:' + eid, sid, json.dumps(res)], ['SET', P + 'st:' + sid, json.dumps(st)])
                 return 200, {'ok': True, 'result': res}
+            if action in ('resume', 'resume-stop'):
+                # ▶ The test again for some students only (extra time, another day): their own end time from now; they
+                # hand in again. "resume-stop": their time ends now.
+                sids = [str(x) for x in (data.get('studentIds') or []) if ID.fullmatch(str(x))]
+                if not sids:
+                    return 400, {'error': 'choose at least one student'}
+                now = time.time()
+                minutes = max(1, min(240, int(data.get('minutes') or 0))) if action == 'resume' else 0  # ValueError → 400
+                raw = self.r(*[['HGET', P + 'examres:' + eid, x] for x in sids])
+                cmds, resumes = [], exam.setdefault('resumes', {})
+                for x, rr in zip(sids, raw):
+                    st = self.status(x)
+                    if action == 'resume':
+                        res = jload(rr, {}) or {'studentId': x, 'className': exam.get('className'), 'challenges': {}}
+                        res['joined'] = res.get('joined') or now
+                        if res.get('finishedAt'):
+                            res.setdefault('reopened', []).append({'at': now, 'finishedAt': res.pop('finishedAt'), 'minutes': minutes})
+                        res['updatedAt'] = now
+                        cmds.append(['HSET', P + 'examres:' + eid, x, json.dumps(res)])
+                        st['resume'] = {'examId': eid, 'until': now + minutes * 60, 't': now}
+                        resumes[x] = {'at': now, 'until': now + minutes * 60, 'minutes': minutes, 'name': res.get('name')}
+                    else:
+                        if (st.get('resume') or {}).get('examId') == eid:
+                            st['resume'] = {**st['resume'], 'until': now}
+                        if x in resumes:
+                            resumes[x]['until'] = now
+                    cmds.append(['SET', P + 'st:' + x, json.dumps(st)])
+                cmds.append(['HSET', P + 'exams', eid, json.dumps(exam)])
+                self.r(*cmds)
+                return 200, {'ok': True, 'exam': exam}
             if action == 'merge':
                 # A student handed in by mistake and finished in another test (another student's place, another class):
                 # that result is added to theirs (eid / studentId). Nothing is lost: a part done in both keeps the best one

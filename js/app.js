@@ -845,7 +845,7 @@ function renderStepBar() {
     const c = CHALLENGES.find((x) => x.id === id) || { title: id }, s = state(id), cur = App.challenge.id === id;
     const label = c.quiz ? 'Quiz' : c.title;
     const tip = s === 'locked' ? 'Pass the step before to open this one' : s === 'done' ? (App.exam ? 'Submitted' : 'Done') : 'To do';
-    return `${i ? '<span class="sb-line"></span>' : ''}<button class="sb-step ${s}${cur ? ' current' : ''}" data-ch="${esc(id)}" title="${esc(label)} · ${tip}"${s === 'locked' ? ' disabled' : ''}><span class="sb-n">${s === 'done' ? '✓' : s === 'locked' ? '🔒' : i + 1}</span><span class="sb-t">${esc(label)}</span>${App.exam && (c.marks || c.quiz) ? `<span class="sb-m">${chMarks(c)} marks</span>` : ''}</button>`;
+    return `${i ? '<span class="sb-line"></span>' : ''}<button class="sb-step ${s}${cur ? ' current' : ''}" data-ch="${esc(id)}" title="${esc(label)} · ${tip}"${s === 'locked' ? ' disabled' : ''}><span class="sb-n">${s === 'done' ? '✓' : s === 'locked' ? '🔒' : i + 1}</span><span class="sb-t">${esc(label)}</span>${App.exam && (c.marks || c.quiz) ? `<span class="sb-m${c.bonus ? ' bonus' : ''}">${c.bonus ? '⭐ ' : ''}${marksLabel(c)}</span>` : ''}</button>`;
   }).join('')}</div>${App.exam ? `<span id="sbTimer" class="sb-timer"></span>${CR.examOver ? '' : '<button id="btnFinishTest" class="sb-finish" title="Hand in the whole test when you have finished">✅ Submit my test</button>'}` : ''}`;
   bar.hidden = false;
   if (App.exam) updateExamBanner();

@@ -118,10 +118,10 @@ function messageDialog(c) {
 function examDialog(c, chosen = EXAMS[EXAMS.length - 1].id) {
   const tcode = (T.testCodes || {})[c] || '';
   const card = (x) => {
-    const items = examItems(x.challenges), max = items.reduce((a, i) => a + i.max, 0);
+    const items = examItems(x.challenges), max = items.filter((i) => !i.bonus).reduce((a, i) => a + i.max, 0), bon = items.filter((i) => i.bonus).reduce((a, i) => a + i.max, 0);
     return `<label class="exam-pick${x.id === chosen ? ' on' : ''}"><input type="radio" name="exPick" value="${esc(x.id)}"${x.id === chosen ? ' checked' : ''}>
-      <div><b>${esc(x.title)}</b> <span class="muted">· ${x.minutes} min · ${max} marks</span>
-      <div class="muted">${x.challenges.map((id) => { const ch = CHALLENGES.find((k) => k.id === id); return ch ? `${esc(ch.title)} (${chMarks(ch)})` : esc(id); }).join(' · ')}</div>
+      <div><b>${esc(x.title)}</b> <span class="muted">· ${x.minutes} min · ${max} marks${bon ? ` + ${bon} bonus` : ''}</span>
+      <div class="muted">${x.challenges.map((id) => { const ch = CHALLENGES.find((k) => k.id === id); return ch ? `${esc(ch.title)} (${chMarks(ch)}${ch.bonus ? ' bonus' : ''})` : esc(id); }).join(' · ')}</div>
       <div class="muted" style="font-size:12px">${esc(x.note || '')}</div></div>
       <button class="mini" data-preview="${esc(x.id)}" title="See every question and the right answers">👁 Preview</button></label>`;
   };
@@ -152,16 +152,16 @@ function examPreview(id, back) {
   const x = EXAMS.find((k) => k.id === id);
   if (!x) return;
   while (previewWs.length) { try { previewWs.pop().dispose(); } catch (e) { /* gone */ } }
-  const items = examItems(x.challenges), max = items.reduce((a, i) => a + i.max, 0);
+  const items = examItems(x.challenges), max = items.filter((i) => !i.bonus).reduce((a, i) => a + i.max, 0), bon = items.filter((i) => i.bonus).reduce((a, i) => a + i.max, 0);
   const part = (cid, n) => {
     const ch = CHALLENGES.find((k) => k.id === cid);
     if (!ch) return '';
-    if (!ch.quiz) return `<div class="pv-part"><h3>${n}. ${esc(ch.title)} <span class="muted">· ${chMarks(ch)} marks</span></h3><div class="review-mission">${richDesc(ch.description)}</div>
+    if (!ch.quiz) return `<div class="pv-part"><h3>${n}. ${esc(ch.title)} <span class="muted">· ${ch.bonus ? '⭐ ' : ''}${marksLabel(ch)}</span></h3><div class="review-mission">${richDesc(ch.description)}</div>
       <p class="muted">Checked automatically: ${(ch.tests || []).map((t) => `${esc(t.label)} (${t.points} %)`).join(' · ')}</p></div>`;
     return `<div class="pv-part"><h3>${n}. ${esc(ch.title)} <span class="muted">· ${chMarks(ch)} marks</span></h3>${ch.questions.map((q, i) => `<div class="mc-q"><p>${i + 1}. ${esc(q.q)} <span class="muted">[${q.marks || 1} mark${(q.marks || 1) > 1 ? 's' : ''}]</span>${q.multi ? ' <span class="q-multi">(several answers)</span>' : ''}</p>${q.code ? `<div class="q-code" data-pv="${esc(cid)}:${i}"></div>` : ''}${q.open ? `<div class="wq-opt right">✍ Typed answer · accepted: ${esc(q.model || q.accept.join(', '))}</div>` : q.options.map((o, k) => `<div class="wq-opt${quizRight(q, k) ? ' right' : ''}">${quizRight(q, k) ? '✔' : '·'} ${esc(o)}</div>`).join('')}</div>`).join('')}</div>`;
   };
   openModal(`<div class="actions"><button id="pvBack">← Back</button></div>
-    <h2>👁 ${esc(x.title)} <span class="muted">· ${x.minutes} min · ${max} marks</span></h2><p class="muted">${esc(x.note || '')}</p>
+    <h2>👁 ${esc(x.title)} <span class="muted">· ${x.minutes} min · ${max} marks${bon ? ` + ${bon} bonus` : ''}</span></h2><p class="muted">${esc(x.note || '')}</p>
     ${x.challenges.map((cid, i) => part(cid, i + 1)).join('')}`);
   $('modal').querySelector('.modal-box').style.maxWidth = '900px';
   document.querySelectorAll('[data-pv]').forEach((div) => {
@@ -481,7 +481,7 @@ function examWork(r, cid) {
 }
 function renderExamResults() {
   const e = X.exam, rows = examRows();
-  const items = examItems(e.challenges), max = items.reduce((a, i) => a + i.max, 0);
+  const items = examItems(e.challenges), max = items.filter((i) => !i.bonus).reduce((a, i) => a + i.max, 0);
   const running = !e.stoppedAt && X.now < e.endsAt;
   const bd = examBounds(e, X.results.map(verifiedResult), X.pool), pool = (X.pool || []).slice().sort((a, b) => a - b);
   const classes = [`${e.className} ${rows.filter((x) => x.g7 !== undefined).length}`, ...(X.others || []).map((o) => `${o.exam.className} ${doneResults(o.results).length}`)].join(', ');
@@ -502,17 +502,18 @@ function renderExamResults() {
       <div class="hist" title="Grades of this class">${hist.map((n, i) => `<div class="hbar"><span class="hn">${n || ''}</span><div style="height:${Math.round(n / hmax * 60)}px"></div><b>${i + 1}</b></div>`).join('')}</div></div>
     <div class="actions"><button class="primary" id="exReview" title="Go through the questions one by one and change the marks">✏️ Mark question by question</button>
       <button id="exAi" title="After the test: the AI (OpenAI) reads each program handed in and gives a mark and a short comment for the student. You check and change them before sharing">🤖 AI marking</button>
+      <button id="exResume" title="Extra time, another day: the test again for some students only, with their own time; they submit it again">▶ Resume for some students</button>
       <button id="exAiLog" title="Every AI marking call of this test: what worked, and the errors">🧾 AI log</button>
       <button id="exVerify" title="Replays every saved program on the official trials (deterministic): checks that nobody changed their score">🔁 Verify by replaying</button>
       <button id="exShare" title="Mark the test first. Then: a text to copy with the link of each student's correction (no password needed)">🔗 Correction links${e.shared ? ' ✓' : ''}</button>
       <button id="exCsv">📊 CSV</button><button id="exSave" title="Save everything of this exam on this computer (JSON)">💾 Backup</button><button id="exRefresh">↻ Refresh</button><span id="exMsg" class="muted"></span></div>${X.aiError ? `<p class="warn-box" id="exAiErr">⚠ AI marking: ${esc(X.aiError)} <button class="mini" id="exAiErrLog">🧾 See the AI log</button></p>` : ''}
     ${X.fromFile ? `<p class="warn-box">📂 Opened from the backup file <b>${esc(X.fromFile)}</b>: changing a mark needs the database.</p>` : ''}
-    <div style="overflow-x:auto"><table class="cls exam-table"><thead><tr><th>Student</th>${items.map((it, k) => `<th title="${esc(it.label)}"><button class="linklike" data-review="${k}">${esc(it.short)}</button><br><span class="muted">/${fmtMark(it.max)}</span></th>`).join('')}<th>Total<br><span class="muted">/${fmtMark(max)}</span></th><th>Grade<br><span class="muted">/7</span></th><th title="When the student clicked Submit my test">Handed in</th><th title="How many times the student left the test page (other tab, other window, page closed), and for how long">Left the page</th></tr></thead><tbody>
+    <div style="overflow-x:auto"><table class="cls exam-table"><thead><tr><th>Student</th>${items.map((it, k) => `<th title="${esc(it.label)}"><button class="linklike" data-review="${k}">${esc(it.short)}</button><br><span class="muted">/${fmtMark(it.max)}${it.bonus ? ' ⭐ bonus' : ''}</span></th>`).join('')}<th title="Out of ${fmtMark(max)}: a bonus part makes up for marks lost elsewhere, up to ${fmtMark(max)}">Total<br><span class="muted">/${fmtMark(max)}</span></th><th>Grade<br><span class="muted">/7</span></th><th title="When the student clicked Submit my test">Handed in</th><th title="How many times the student left the test page (other tab, other window, page closed), and for how long">Left the page</th></tr></thead><tbody>
     ${rows.map(({ r, sheet, g7 }) => `<tr${r.missing ? ' class="absent"' : ''}><td><button class="linklike" data-exstudent="${esc(r.studentId || 'name:' + r.name)}" title="See the whole exam of this student"><b>${esc(r.name)}</b></button>${r.missing ? ' <span class="muted">no result</span>' : ' ' + aiIcon(aiStatus(e.challenges, r))}</td>
       ${sheet.items.map((it) => (r.missing ? '<td class="muted">—</td>'
     : `<td><input type="number" class="cell-mark${it.changed ? ' mark-changed' : it.ai !== null ? ' ai-mark' : ''}${!it.submitted && !it.changed ? ' empty' : ''}" data-sid="${esc(r.studentId)}" data-key="${esc(it.key)}" data-max="${it.max}" min="0" max="${it.max}" step="0.5" value="${it.mark}" title="${it.changed ? `Changed by you (automatic: ${fmtMark(it.auto)})` : it.ai !== null ? `AI mark (${it.q === null ? 'automatic checks' : 'answer key'}: ${fmtMark(it.tests)}): type another one to change it` : it.submitted ? 'Automatic mark: type another one to change it' : 'Nothing submitted'}"></td>`)).join('')}
       <td>${r.missing ? '—' : `<button class="linklike" data-exstudent="${esc(r.studentId)}" title="All the answers of this student, with their marks"><b>${fmtMark(sheet.total)}</b> · ${sheet.pct} %</button>`}</td><td>${r.missing ? '—' : `<button class="linklike" data-exstudent="${esc(r.studentId)}" title="All the answers of this student, with their marks"><b class="grade">${g7 === undefined ? '—' : g7}</b></button>`}</td>
-      <td style="white-space:nowrap">${r.finishedAt ? new Date(r.finishedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + (running && !X.fromFile ? ` <button class="mini" data-reopen="${esc(r.studentId)}" title="Handed in by mistake? Let ${esc(r.name)} go back into the test (everything they did is kept)">↩ Reopen</button>` : '') : (r.reopened || []).length ? '<span class="muted" title="You opened the test again for this student">↩ reopened</span>' : '<span class="muted">—</span>'}</td>
+      <td style="white-space:nowrap">${ownTime(r) ? `<span class="own-time" title="Resumed for this student: their own time">▶ until ${ownTime(r)}</span> ` : ''}${r.finishedAt ? new Date(r.finishedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + (running && !X.fromFile ? ` <button class="mini" data-reopen="${esc(r.studentId)}" title="Handed in by mistake? Let ${esc(r.name)} go back into the test (everything they did is kept)">↩ Reopen</button>` : '') : (r.reopened || []).length ? '<span class="muted" title="You opened the test again for this student">↩ reopened</span>' : '<span class="muted">—</span>'}</td>
       <td>${awayCell(r)}</td></tr>`).join('')}</tbody></table></div>`);
   $('modal').querySelector('.modal-box').style.maxWidth = '1400px';
   $('exRefresh').onclick = () => (X.fromFile ? renderExamResults() : examResults(e.id));
@@ -553,6 +554,7 @@ function renderExamResults() {
   };
   $('exVerify').onclick = verifyExam;
   $('exAiLog').onclick = () => aiLog(e);
+  $('exResume').onclick = () => (X.fromFile ? alert('Opened from a backup file: resuming needs the database.') : resumeDialog());
   if ($('exAiErrLog')) $('exAiErrLog').onclick = () => aiLog(e);
   $('exAi').onclick = () => (X.fromFile ? alert('Opened from a backup file: the AI marking needs the database.') : aiMarkExam());
   $('exShare').onclick = () => (X.fromFile ? alert('Opened from a backup file: the correction links need the database.') : shareCorrections());
@@ -575,6 +577,43 @@ function renderExamResults() {
   });
   document.querySelectorAll('[data-exstudent]').forEach((b) => { b.onclick = () => examViewer(b.dataset.exstudent, 0); });
   document.querySelectorAll('[data-reopen]').forEach((b) => { b.onclick = () => reopenStudent(X.results.find((x) => x.studentId === b.dataset.reopen), renderExamResults); });
+}
+// ▶ the test resumed for a student (extra time): "until 10:35" while their time runs
+function ownTime(r) {
+  const x = ((X.exam && X.exam.resumes) || {})[r.studentId];
+  return x && Date.now() / 1000 < x.until ? new Date(x.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+}
+// ▶ Resume for some students: extra time, another day. Only them: the test opens again on their screen (or when they
+// open 📝 Test, no password) with their own time from now, with everything they did; they submit it again.
+function resumeDialog() {
+  const e = X.exam, rows = examRows().filter(({ r }) => r.studentId || !r.missing);
+  const t = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const now = Date.now() / 1000, res = e.resumes || {};
+  const line = ({ r, sheet }) => {
+    const x = res[r.studentId], on = x && now < x.until;
+    return `<tr><td>${r.studentId ? `<input type="checkbox" class="rs-pick" value="${esc(r.studentId)}">` : ''}</td><td><b>${esc(r.name)}</b></td>
+      <td>${r.missing ? '<span class="muted">no result</span>' : `${fmtMark(sheet.total)} / ${fmtMark(sheet.max)}`}</td><td>${r.finishedAt ? 'handed in ' + t(r.finishedAt) : r.missing ? '—' : 'not handed in'}</td>
+      <td>${on ? `<b class="own-time">▶ until ${t(x.until)}</b> <button class="mini" data-rsstop="${esc(r.studentId)}">⏹ Stop</button>` : x ? `<span class="muted">resumed ${new Date(x.at * 1000).toLocaleDateString()} ${t(x.at)}, ${x.minutes} min</span>` : ''}</td></tr>`;
+  };
+  openModal(`<h2>▶ Resume "${esc(e.title)}" for some students · ${esc(e.className)}</h2>
+    <p class="muted">For students with extra time (another day…): tick them, choose their time, then <b>Start now</b>, when they are in front of their computer. The test opens again on their screen (or when they click 📝 Test: no password) with everything they did, and a countdown of their own. They click <b>Submit my test</b> when they have finished; at the end of their time it closes by itself. The other students see nothing.</p>
+    <div style="overflow-x:auto;max-height:50vh"><table class="cls"><thead><tr><th></th><th>Student</th><th>Marks now</th><th>Test</th><th>Own time</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>
+    <div class="actions"><button id="rsBack">← Back to the results</button><label>Time <input type="number" id="rsMin" min="1" max="240" value="20" style="width:64px"> minutes</label>
+      <button class="primary" id="rsGo" disabled>▶ Start now</button><span id="rsMsg" class="muted"></span></div>`);
+  $('modal').querySelector('.modal-box').style.maxWidth = '1000px';
+  $('rsBack').onclick = renderExamResults;
+  const picked = () => [...document.querySelectorAll('.rs-pick:checked')].map((x) => x.value);
+  document.querySelectorAll('.rs-pick').forEach((x) => { x.onchange = () => { $('rsGo').disabled = !picked().length; }; });
+  const send = async (action, studentIds, minutes) => {
+    try { const d = await tpost('api/exam', { action, examId: e.id, studentIds, minutes }); X.exam = d.exam; await examResults(e.id); resumeDialog(); }
+    catch (err) { $('rsMsg').textContent = '⚠ ' + err.message; }
+  };
+  $('rsGo').onclick = () => {
+    const ids = picked(), min = Math.max(1, Math.min(240, Number($('rsMin').value) || 20));
+    const names = rows.filter(({ r }) => ids.includes(r.studentId)).map(({ r }) => r.name).join(', ');
+    if (confirm(`Start "${e.title}" again now for ${names}: ${min} minutes each?`)) send('resume', ids, min);
+  };
+  document.querySelectorAll('[data-rsstop]').forEach((b) => { b.onclick = () => { if (confirm('End their time now? What they did is kept.')) send('resume-stop', [b.dataset.rsstop]); }; });
 }
 // ↩ a student handed in by mistake: they go back into the test (while it still runs), with everything they did
 async function reopenStudent(r, done) {

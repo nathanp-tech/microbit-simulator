@@ -191,6 +191,17 @@ s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); x = r['classctl
 check(x and not any(k in x for k in ('shared', 'curve', 'grades', 'bounds')) and 'grades' not in json.dumps(r), 'students never get the grades, the shared corrections or the boundaries', x)
 call('POST', '/api/exam', {'action': 'share', 'examId': eid, 'on': False}, teacher=True)
 s, r = call('POST', '/api/exam/join', {'testCode': TCODE, 'studentId': B}); check(s == 404, 'test over: cannot open it any more')
+# ▶ resumed for one student only (extra time, another day): their own time, no password, the others see nothing
+s, r = call('POST', '/api/exam', {'action': 'resume', 'examId': eid, 'studentIds': [A], 'minutes': 20}); check(s in (401, 403), 'a student cannot resume a test')
+s, r = call('POST', '/api/exam', {'action': 'resume', 'examId': eid, 'studentIds': [A], 'minutes': 20}, teacher=True); check(s == 200 and r['exam']['resumes'][A]['minutes'] == 20, 'teacher resumes the test for one student', r.get('exam', {}).get('resumes'))
+s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); x = r.get('resume') or {}
+check(x.get('id') == eid and x.get('personal') and x['endsAt'] > time.time() + 1100 and 'resumes' not in json.dumps(r), 'the student gets the test with their own time (not the list of others)', x)
+s, r = call('GET', '/api/student/' + B + '?className=Tech5ENd'); check(not r.get('resume'), 'another student gets nothing')
+s, r = call('POST', '/api/exam/join', {'studentId': A, 'resume': True}); check(s == 200 and r['exam'].get('personal'), 'resumed: in without the password, the class test being over', r)
+s, r = call('POST', '/api/exam/result', {'studentId': A, 'examId': eid, 'challengeId': 'c1', 'score': 70, 'program': {'a': 3}}); check(s == 200, 'resumed: their programs are accepted again', r)
+s, r = call('POST', '/api/exam/result', {'studentId': B, 'examId': eid, 'challengeId': 'c1', 'score': 70}, cls='Tech5ENd'); check(s in (404, 409), 'not for the others', r)
+s, r = call('POST', '/api/exam', {'action': 'resume-stop', 'examId': eid, 'studentIds': [A]}, teacher=True); check(s == 200, 'teacher ends their time')
+s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); check(not r.get('resume'), 'time over: nothing more for the student')
 s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); check(r['classctl']['exam'] and not r['classctl']['exam']['active'], 'students see the end of the exam')
 s, r = call('POST', '/api/exam', {'action': 'close', 'examId': eid}, teacher=True)
 s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); check(not r['classctl'].get('exam'), 'exam closed: back to normal')

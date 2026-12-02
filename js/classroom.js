@@ -171,6 +171,9 @@ Sync.onClassCtl = (ctl) => {
 // ---------- 📝 Exams ----------
 const examLive = (e) => e && e.active && Sync.now() < e.endsAt * 1000;
 function handleExam(e) {
+  if (personalLive()) return; // the student's own time (resumed by the teacher): the class test does not count
+  // their own time is over (or stopped by the teacher): what they did is sent, and the end screen stays
+  if (App.exam && App.exam.personal && !examLive(e)) { if (!CR.examOver) finishExam(); return; }
   if (e && Progress.data.className && e.className !== Progress.data.className) e = null;
   CR.openExam = examLive(e) ? e : null;
   if (App.exam && App.exam.practice) {
@@ -203,6 +206,22 @@ function reopenExam(examId, t) {
   // not in the test now: it opens again at the next check of the class (the test is still running, already joined)
 }
 Sync.onReopen = (r) => { if (r && r.examId && Progress.data) reopenExam(r.examId, r.t || 0); };
+// ▶ The teacher resumed the test for this student only (extra time, another day): it opens with their own end time,
+// whatever the class test does; they hand in again when they have finished.
+const personalLive = () => CR.personal && Sync.now() < CR.personal.endsAt * 1000;
+Sync.onResume = (x) => {
+  if (!Progress.data) return;
+  if (App.exam && x && App.exam.id === x.id) App.exam = x; // the new end time (also when the teacher stops it)
+  if (!x || Sync.now() >= x.endsAt * 1000) { CR.personal = null; return; }
+  CR.personal = x;
+  const entry = examEntry(x);
+  if (entry.done && (entry.reopenedAt || 0) < x.t) { entry.done = null; entry.reopenedAt = x.t; } // handed in before this resume
+  entry.joined = entry.joined || Date.now();
+  Progress.persist();
+  if (App.exam && App.exam.id === x.id) { if (CR.examOver && !entry.done) { startExam(x); toast('▶ Your test is open again: go on, then submit it when you have finished.', 7000); } return; }
+  if (App.exam && !App.exam.practice) return; // in another test
+  startExam(x);
+};
 // The test opens with the test password of the class (the teacher gives it at the start).
 function askTestCode(e, onOk) {
   openModal(`<h2>📝 Test</h2><p>${e ? `<b>${esc(e.title)}</b> · ${e.minutes} min. ` : ''}Type the <b>test password</b> your teacher gives you.</p>
@@ -238,6 +257,7 @@ function askTestCode(e, onOk) {
   input.onkeydown = (ev) => { if (ev.key === 'Enter') submit(); };
 }
 function joinExam(e) {
+  if (e.personal) CR.personal = e; // resumed for this student only: their own end time
   examEntry(e).joined = Date.now();
   Progress.persist();
   // a new test, or this test opened again by the teacher (the end screen of a hand-in is still showing)
@@ -289,7 +309,7 @@ function renderExam() {
   }).join('');
   $('stepper').innerHTML = ''; // the steps are in the bar under the header
   $('challengeTitle').textContent = `${e.practice ? '🧪' : '📝'} ${chTitle(ch.id)}`;
-  $('challengeMeta').textContent = `${e.practice ? '🧪 Blank test' : '📝 Test'} · ${k + 1} of ${e.challenges.length} · ${chMarks(ch)} marks`;
+  $('challengeMeta').textContent = `${e.practice ? '🧪 Blank test' : '📝 Test'} · ${k + 1} of ${e.challenges.length} · ${ch.bonus ? '⭐ ' : ''}${marksLabel(ch)}`;
   $('btnAllCh').hidden = true;
   $('btnHint').textContent = '💡 Need a hint?';
   $('btnSolution').hidden = true;

@@ -127,7 +127,7 @@ function correctionPart(ch, k, { res, program, marks, hasSolution, solutionNote,
       ${hasSolution ? `<h4 class="fb-h">✏️ Correction: a program that works</h4><div class="fb-sol" data-fbsol="${k}"></div>${solutionNote ? `<p class="fb-why">💡 ${esc(solutionNote)}</p>` : ''}` : ''}`;
   }
   const full = got >= max;
-  return `<section class="fb-part"><h3>${full ? '🎉' : got > 0 ? '👍' : '💪'} ${esc(ch.title)} · <span class="fb-total">${fmtHalf(got)} / ${max} marks</span></h3>${changed ? '<p class="fb-changed">✎ Your teacher changed a mark in this part.</p>' : ''}${body}</section>`;
+  return `<section class="fb-part"><h3>${full ? '🎉' : got > 0 ? '👍' : '💪'} ${esc(ch.title)}${ch.bonus ? ' ⭐ <span class="fb-bonus">bonus</span>' : ''} · <span class="fb-total">${fmtHalf(got)} / ${max} ${ch.bonus ? 'bonus ' : ''}marks</span></h3>${changed ? '<p class="fb-changed">✎ Your teacher changed a mark in this part.</p>' : ''}${body}</section>`;
 }
 // draws the blocks of a correction: the quiz programs, the solutions (sols[k]) and the student's programs (owns[k])
 function renderCorrectionCode(root, chs, sols, owns, keep) {
@@ -387,8 +387,8 @@ const CHALLENGES = [
     })(),
   },
   {
-    id: 'max-temp', marks: 5, cat: 'test', level: 3, title: 'Highest temperature', lesson: 'Unit 4',
-    description: '<ul class="steps"><li>The micro:bit <b>remembers the highest temperature</b> since the start</li><li>Press [[btn:A]] → show that <b>highest</b> temperature (°C), even if it is colder now</li></ul><p class="test-it">🧪 <b>Test it:</b> drag the thermometer up to 30, then down to 15. Press A: it must show 30.</p>',
+    id: 'max-temp', marks: 5, bonus: true, cat: 'test', level: 3, title: 'Highest temperature', lesson: 'Unit 4',
+    description: '<p class="bonus-note">⭐ <b>Bonus</b>: you can get 100 % without this part. Its marks make up for marks you lost in the other parts.</p><ul class="steps"><li>The micro:bit <b>remembers the highest temperature</b> since the start</li><li>Press [[btn:A]] → show that <b>highest</b> temperature (°C), even if it is colder now</li></ul><p class="test-it">🧪 <b>Test it:</b> drag the thermometer up to 30, then down to 15. Press A: it must show 30.</p>',
     skills: 'variables, forever, if, comparison, temperature',
     hints: ['A variable "highest": set it to the temperature in "on start".', 'forever: if temperature > highest then set highest to temperature. On button A: show number highest.'],
     quietCheck: stillWithoutInput, quietLabel: 'Nothing shows until A is pressed', quietPart: 0.5,
