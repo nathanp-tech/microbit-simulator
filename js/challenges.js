@@ -49,6 +49,20 @@ function renderProgramInto(div, program, scale = 0.8) {
   const fitNow = () => {
     if (w.isDisposed && w.isDisposed()) return;
     try { if (Blockly.renderManagement && Blockly.renderManagement.finishQueuedRenders) Blockly.renderManagement.finishQueuedRenders(); } catch (e) { /* older Blockly */ }
+    // blocks left on top of each other by the student (an event dropped over a forever…): shown one under the other,
+    // like "Clean up blocks" (only on this screen: their program is not changed)
+    if (!w.tidied) {
+      w.tidied = true;
+      const boxes = w.getTopBlocks(false).map((b) => b.getBoundingRectangle());
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      if (boxes.some((a, i) => boxes.some((b, j) => j > i && hit(a, b)))) {
+        // one under the other, in their order from the top (Blockly's cleanUp leaves read-only blocks where they are)
+        const tops = w.getTopBlocks(false).map((b) => ({ b, r: b.getBoundingRectangle() })).sort((p, q) => p.r.top - q.r.top || p.r.left - q.r.left);
+        const left = Math.min(...tops.map((t) => t.r.left));
+        let y = Math.min(...tops.map((t) => t.r.top));
+        for (const t of tops) { t.b.moveBy(left - t.r.left, y - t.r.top); y += t.r.bottom - t.r.top + 24; }
+      }
+    }
     const bb = w.getBlocksBoundingBox();
     if (!isFinite(bb.left) || bb.right <= bb.left) { div.style.height = '30px'; div.textContent = 'No blocks.'; return; }
     div.style.width = Math.ceil((bb.right - bb.left) * w.scale + 20) + 'px';
