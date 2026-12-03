@@ -838,6 +838,18 @@ class Api:
         m = re.fullmatch(r'/api/notes/([\w-]+)', path)
         if m:
             return 200, {'notes': self.get_json('notes:' + m.group(1), []) or []}
+        if path == '/api/corrections':
+            # ✏️ the welcome page (class + name chosen, not logged in yet): the shared corrections of this student
+            cls, name = str(params.get('className') or ''), norm(params.get('name'))
+            if not name or (g != '*' and cls != g):
+                return 200, {'corrections': []}
+            exams = [e for e in hash_dict(self.r(['HGETALL', P + 'exams'])[0]).values() if e and e.get('shared') and e.get('className') == cls]
+            out = []
+            for e, raw in zip(exams, self.r(*[['HGETALL', P + 'examres:' + e['id']] for e in exams]) if exams else []):
+                for r in hash_dict(raw).values():
+                    if r and r.get('studentId') and norm(r.get('name')) == name:
+                        out.append({'examId': e['id'], 'title': e.get('title'), 'startedAt': e.get('startedAt'), 'studentId': r['studentId'], 'key': self.corr_token(e['id'], r['studentId'])})
+            return 200, {'corrections': sorted(out, key=lambda x: x.get('startedAt') or 0, reverse=True)}
         m = re.fullmatch(r'/api/corrections/([\w-]+)', path)
         if m:
             # ✏️ My corrections (student's home): the tests of this student whose correction the teacher opened, with the link
@@ -1112,7 +1124,7 @@ class Api:
                 return 409, {'error': 'the test is already submitted'}
             if isinstance(data.get('away'), dict):
                 res['away'] = {'n': int(data['away'].get('n') or 0), 'ms': int(data['away'].get('ms') or 0)}
-            res.update({'studentId': sid, 'name': clean_text(data.get('name'), 60), 'className': exam.get('className'), 'updatedAt': time.time()})
+            res.update({'studentId': sid, 'name': clean_text(data.get('name'), 60) or res.get('name'), 'className': exam.get('className'), 'updatedAt': time.time()})
             best = res.setdefault('challenges', {}).get(chid)
             score = max(0, min(100, int(data.get('score') or 0)))
             # a quiz: the last answers sent count (the student may come back and change them); a program: the best one

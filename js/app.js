@@ -574,6 +574,7 @@ function pickClass(cls) {
   $('wNames').querySelectorAll('[data-name]').forEach((b) => { b.onclick = () => pickName(b.dataset.name); });
   $('wPick').hidden = false;
   $('wMe').hidden = true;
+  $('wCorr').hidden = true;
   $('wChoices').classList.add('wait');
   $('wModeTitle').classList.add('wait');
 }
@@ -585,6 +586,18 @@ function pickName(name) {
   $('wMe').hidden = false;
   $('wChoices').classList.remove('wait');
   $('wModeTitle').classList.remove('wait');
+  showWelcomeCorrection($('wClass').value, name);
+}
+// ✏️ My correction on the welcome page: the latest test whose correction the teacher opened, for this class + name
+async function showWelcomeCorrection(cls, name) {
+  const card = $('wCorr');
+  card.hidden = true;
+  const d = await Sync.getJson(`api/corrections?className=${encodeURIComponent(cls)}&name=${encodeURIComponent(name)}`);
+  const c = d && d.corrections && d.corrections[0];
+  if (!c || $('wName').value !== name) return; // another name chosen meanwhile
+  card.href = `correction.html?e=${encodeURIComponent(c.examId)}&s=${encodeURIComponent(c.studentId)}&k=${encodeURIComponent(c.key)}`;
+  $('wCorrText').textContent = `${c.title || 'Your test'}: your marks, the right answers and a program that works.`;
+  card.hidden = false;
 }
 
 // The teacher changed this student's work, or a newer copy was saved elsewhere: reload it.
@@ -1246,7 +1259,7 @@ function init() {
   $('btnSolution').onclick = showSolution;
   $('btnAllCh').onclick = showHome;
   // welcome
-  document.querySelectorAll('.choice').forEach((b) => { b.onclick = () => chooseMode(b.dataset.mode); });
+  document.querySelectorAll('.choice[data-mode]').forEach((b) => { b.onclick = () => chooseMode(b.dataset.mode); }); // ✏️ My correction is a link
   $('wChange').onclick = () => pickClass($('wClass').value);
   $('wCodeGo').onclick = submitClassCode;
   $('wOtherCode').onclick = () => { ClassCode.set(''); CR.roster = null; showWelcome(); };

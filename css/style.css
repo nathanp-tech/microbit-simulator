@@ -535,6 +535,9 @@ tr:hover .flag-btn, .flag-btn.on { opacity: 1; }
 .flag-col.sel { box-shadow: 0 0 0 2px #3454d1; }
 a.mc-card.corr-card { text-decoration: none; color: inherit; border-color: #9fd9a8; }
 a.btn-link { display: inline-block; padding: 8px 14px; border-radius: 8px; text-decoration: none; background: #3454d1; color: #fff; font-weight: 600; }
+a.choice.corr { text-decoration: none; color: inherit; border-color: #9fd9a8; background: #f3fbf4; }
+a.choice.corr:hover { border-color: #43a047; }
+a.choice.corr[hidden] { display: none; }
 .bonus-note { background: #fff6d6; border: 1px solid #f1dc8f; border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; }
 .sb-m.bonus { background: #fff1c2; color: #7a5a00; }
 .fb-bonus { font-size: 0.75em; color: #7a5a00; background: #fff1c2; border-radius: 8px; padding: 1px 6px; }
