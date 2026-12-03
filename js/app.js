@@ -668,6 +668,7 @@ function startSession(data, { quiet = false } = {}) {
   if (quiet) return;
   Sync.push(liveState(), true);
   restoreHelp();
+  setTimeout(() => announceCorrections().catch(() => {}), 2500); // a correction opened by the teacher since last time
 }
 let choosing = false;
 async function chooseMode(mode) {
@@ -1026,6 +1027,13 @@ function showHome() {
     ${CATEGORIES.map((cat) => `<h3>${cat.icon} ${esc(cat.label)}</h3><div class="mc-cards">${CHALLENGES.filter((c) => c.cat === cat.id).map(card).join('')}</div>`).join('')}
     ${modeAllowed('free') ? '<h3>🛠️ Free programming</h3><div class="mc-cards"><button class="mc-card" data-go="free"><div class="top">🛠️</div><div class="bot"><b>My project</b><span>Program anything you like</span></div></button></div>' : ''}</div>`);
   $('modal').querySelector('.modal-box').style.maxWidth = '980px';
+  // ✏️ My corrections, on top, when the teacher has opened some
+  myCorrections().then((list) => {
+    const g = $('modal').querySelector('.mc-gallery');
+    if (!list.length || !g) return;
+    const t = (x) => (x ? new Date(x * 1000).toLocaleDateString() : '');
+    g.querySelector('h2').insertAdjacentHTML('afterend', `<h3>✏️ My corrections</h3><div class="mc-cards">${list.map((c) => `<a class="mc-card corr-card" href="${corrUrl(c)}" target="_blank" rel="noopener"><div class="top">✏️</div><div class="bot"><b>${esc(c.title || 'Test')}</b><span>${t(c.startedAt)} · see my correction</span></div></a>`).join('')}</div>`);
+  }).catch(() => {});
   document.querySelectorAll('[data-go]').forEach((b) => {
     b.onclick = () => {
       closeModal();

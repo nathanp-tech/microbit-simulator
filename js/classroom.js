@@ -206,6 +206,24 @@ function reopenExam(examId, t) {
   // not in the test now: it opens again at the next check of the class (the test is still running, already joined)
 }
 Sync.onReopen = (r) => { if (r && r.examId && Progress.data) reopenExam(r.examId, r.t || 0); };
+// ✏️ My corrections: the tests whose correction the teacher opened (home page), and a message when a new one is ready
+async function myCorrections() {
+  if (!Progress.data || !Progress.data.studentId) return [];
+  const d = await Sync.getJson('api/corrections/' + encodeURIComponent(Progress.data.studentId));
+  return (d && d.corrections) || [];
+}
+const corrUrl = (c) => `correction.html?e=${encodeURIComponent(c.examId)}&s=${encodeURIComponent(Progress.data.studentId)}&k=${encodeURIComponent(c.key)}`;
+async function announceCorrections() {
+  const list = await myCorrections();
+  const seen = new Set(String(LS.get(STORAGE + 'corrSeen.' + Progress.data.studentId) || '').split(',').filter(Boolean));
+  const fresh = list.filter((c) => !seen.has(c.examId));
+  if (!fresh.length || App.exam) return;
+  for (const c of fresh) seen.add(c.examId);
+  LS.set(STORAGE + 'corrSeen.' + Progress.data.studentId, [...seen].join(','));
+  openModal(`<h2>✏️ Your correction is ready</h2><p>Your teacher has corrected <b>${esc(fresh[0].title || 'your test')}</b>: your marks, your grade, the right answers and a program that works.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button onclick="closeModal()">Later</button><a class="primary btn-link" href="${corrUrl(fresh[0])}" target="_blank" rel="noopener" onclick="closeModal()">✏️ See my correction</a></div>
+    <p class="muted" style="margin-top:8px">You can always find it again: 🏠 → ✏️ My corrections.</p>`);
+}
 // ▶ The teacher resumed the test for this student only (extra time, another day): it opens with their own end time,
 // whatever the class test does; they hand in again when they have finished.
 const personalLive = () => CR.personal && Sync.now() < CR.personal.endsAt * 1000;

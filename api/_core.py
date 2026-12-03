@@ -839,6 +839,15 @@ class Api:
         m = re.fullmatch(r'/api/notes/([\w-]+)', path)
         if m:
             return 200, {'notes': self.get_json('notes:' + m.group(1), []) or []}
+        m = re.fullmatch(r'/api/corrections/([\w-]+)', path)
+        if m:
+            # ✏️ My corrections (student's home): the tests of this student whose correction the teacher opened, with the link
+            sid = m.group(1)
+            exams = [e for e in hash_dict(self.r(['HGETALL', P + 'exams'])[0]).values() if e and e.get('shared') and (g == '*' or e.get('className') == g)]
+            raw = self.r(*[['HGET', P + 'examres:' + e['id'], sid] for e in exams]) if exams else []
+            out = [{'examId': e['id'], 'title': e.get('title'), 'className': e.get('className'), 'startedAt': e.get('startedAt'),
+                    'sharedAt': (e.get('shared') or {}).get('at'), 'key': self.corr_token(e['id'], sid)} for e, rr in zip(exams, raw) if rr]
+            return 200, {'corrections': sorted(out, key=lambda x: x.get('startedAt') or 0, reverse=True)}
         # ----- teacher only -----
         if not teacher:
             return 403, {'error': 'teacher code required'}

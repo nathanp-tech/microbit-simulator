@@ -188,7 +188,11 @@ s, r = corr(A, key[:-1] + ('0' if key[-1] != '0' else '1')); check(s == 404, 'co
 s, r = call('GET', f'/api/correction?e={eid}&s={A}&preview=1', klass=''); check(s == 404, 'a preview without the teacher code is refused')
 s, r = call('GET', f'/api/correction?e={eid}&s={A}&preview=1', teacher=True); check(s == 200 and r['result']['marks'] == {'c1': 2.5}, 'the teacher previews a correction', r)
 s, r = corr(B, key); check(s == 404, 'the key of one student does not open another one')
+s, r = call('GET', '/api/corrections/' + A); check(s == 200 and [c['examId'] for c in r['corrections']] == [eid] and r['corrections'][0]['key'] == key, 'the student finds their correction in the app', r)
+s, r = call('GET', '/api/corrections/' + A, klass=''); check(s in (401, 403), 'not without the class code')
+s, r = call('GET', '/api/corrections/' + B, cls='Tech5ENd'); check(s == 200 and not r['corrections'], 'nothing for a student of another class')
 s, r = call('POST', '/api/exam', {'action': 'share', 'examId': eid, 'on': False}, teacher=True); check(s == 200 and not r['exam'].get('shared'), 'teacher closes the corrections')
+s, r = call('GET', '/api/corrections/' + A); check(s == 200 and not r['corrections'], 'closed: no more correction in the app')
 s, r = corr(A, key); check(s == 403, 'closed: the link does not open any more')
 # shared (with all the grades) and a curve while the test still runs, then stopped: the students' browsers get none of it
 s, r = call('POST', '/api/exam', {'action': 'bounds', 'examId': eid, 'bounds': [5, 8, 10, 12, 14, 16]}); check(s in (401, 403), 'a student cannot change the grade boundaries')
