@@ -182,7 +182,7 @@ s, r = call('POST', '/api/exam', {'action': 'share', 'examId': eid, 'grades': {A
 s, r = call('POST', '/api/exam', {'action': 'share', 'examId': eid, 'grades': {A: 5}}, teacher=True)
 key = next((l['key'] for l in r.get('links', []) if l['studentId'] == A), '')
 check(s == 200 and key and r['exam'].get('shared'), 'teacher shares the corrections: one link per student', r.get('links'))
-s, r = corr(A, key); check(s == 200 and r['grade'] == 5 and r['result']['marks'] == {'c1': 2.5} and 'alts' not in json.dumps(r) and 'away' not in json.dumps(r), 'correction link: own marks and grade, nothing else', r)
+s, r = corr(A, key); check(s == 200 and 'grade' not in r and r['result']['marks'] == {'c1': 2.5} and 'alts' not in json.dumps(r) and 'away' not in json.dumps(r), 'correction link: own marks (no grade out of 7), nothing else', r)
 check(str(r['result'].get('comments', {}).get('c1', '')).startswith('Good job') and '"ai"' not in json.dumps(r) and 'teacherNote' not in json.dumps(r), 'correction: the teacher comment, nothing called AI, no note for the teacher', r['result'].get('comments'))
 s, r = corr(A, key[:-1] + ('0' if key[-1] != '0' else '1')); check(s == 404, 'correction link with a wrong key refused')
 s, r = call('GET', f'/api/correction?e={eid}&s={A}&preview=1', klass=''); check(s == 404, 'a preview without the teacher code is refused')

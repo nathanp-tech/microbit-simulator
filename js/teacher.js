@@ -89,7 +89,7 @@ function rowHtml(s, i, stats, source) {
     <td>${nb(free ? s.free && s.free.runs : cur && cur.runs) || 0}</td>
     <td>${source === 'live' ? gradeCell(s) : !free && cur && nb(cur.bestScore) !== null ? nb(cur.bestScore) + ' %' : '—'}</td>
     <td class="st ${status.cls}">${status.text}</td>
-    <td style="white-space:nowrap">${canValidate ? `<button class="mini" data-validate="${i}" title="Mark this challenge as passed and unlock the next one">Unlock next</button> ` : ''}${source === 'live' ? `<button class="mini primary" data-watch="${i}" title="See their blocks live and run their program">👁 View</button> <button class="mini" data-reset="${i}" title="Clear this student: everything is deleted, they are logged out and start again">↺</button> ` : ''}${source === 'live' ? testButton(s) : ''}<button class="mini" data-details="${i}" data-src="${source}">Details</button></td>
+    <td style="white-space:nowrap">${canValidate ? `<button class="mini" data-validate="${i}" title="Mark this challenge as passed and unlock the next one">Unlock next</button> ` : ''}${source === 'live' ? `<button class="mini primary" data-watch="${i}" title="See their blocks live and run their program">👁 View</button> <button class="mini" data-reset="${i}" title="Clear this student: everything is deleted, they are logged out and start again">↺</button> ` : ''}${source === 'live' ? testButton(s) + corrButton(s) : ''}<button class="mini" data-details="${i}" data-src="${source}">Details</button></td>
   </tr>`;
 }
 // ▶ Test on a student's row: the latest test of their class for this student only (not done yet, extra time, another
@@ -103,6 +103,13 @@ function testButton(s) {
     return `<button class="mini own-time" data-teststop="${esc(s.studentId)}" title="${esc(e.title)}: their own time until ${t}. Click to end it now (what they did is kept)">⏹ until ${t}</button> `;
   }
   return `<button class="mini" data-teststart="${esc(s.studentId)}" title="Start &quot;${esc(e.title)}&quot; for ${esc(s.name)} only (not done yet, extra time…): their own time, no password, everything they did is kept">▶ Test</button> `;
+}
+// ✏️ on a student's row: their correction of the latest test, exactly as they will see it (also before it is shared)
+function corrButton(s) {
+  const g = s.studentId && (T.grades || {})[s.studentId];
+  if (!g) return '';
+  const url = `correction.html?e=${encodeURIComponent(g.examId)}&s=${encodeURIComponent(s.studentId)}&preview=1${g.g7 !== undefined ? '&g=' + g.g7 : ''}`;
+  return `<button class="mini" data-corr="${esc(url)}" title="${esc(s.name)}'s correction of &quot;${esc(g.title)}&quot;, as they will see it">✏️</button> `;
 }
 async function testAction(sid, start) {
   const s = T.live.find((x) => x.studentId === sid), e = s && T.latest && T.latest[s.className];
@@ -951,6 +958,8 @@ function init() {
     if (w) watchStudent(T.live[Number(w.dataset.watch)].studentId);
     const gr = e.target.closest('[data-grade]');
     if (gr) openStudentExam(gr.dataset.grade, gr.dataset.sid);
+    const cb = e.target.closest('[data-corr]');
+    if (cb) { window.open(cb.dataset.corr, '_blank'); return; }
     const ts = e.target.closest('[data-teststart],[data-teststop]');
     if (ts) { testAction(ts.dataset.teststart || ts.dataset.teststop, !!ts.dataset.teststart); return; }
     const d = e.target.closest('[data-details]');

@@ -220,7 +220,7 @@ async function announceCorrections() {
   if (!fresh.length || App.exam) return;
   for (const c of fresh) seen.add(c.examId);
   LS.set(STORAGE + 'corrSeen.' + Progress.data.studentId, [...seen].join(','));
-  openModal(`<h2>✏️ Your correction is ready</h2><p>Your teacher has corrected <b>${esc(fresh[0].title || 'your test')}</b>: your marks, your grade, the right answers and a program that works.</p>
+  openModal(`<h2>✏️ Your correction is ready</h2><p>Your teacher has corrected <b>${esc(fresh[0].title || 'your test')}</b>: your marks, the right answers and a program that works.</p>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button onclick="closeModal()">Later</button><a class="primary btn-link" href="${corrUrl(fresh[0])}" target="_blank" rel="noopener" onclick="closeModal()">✏️ See my correction</a></div>
     <p class="muted" style="margin-top:8px">You can always find it again: 🏠 → ✏️ My corrections.</p>`);
 }

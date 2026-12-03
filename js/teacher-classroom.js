@@ -636,7 +636,7 @@ async function reopenStudent(r, done) {
 async function shareCorrections() {
   const e = X.exam, rows = examRows().filter(({ r }) => r.studentId && !r.missing);
   const grades = Object.fromEntries(rows.filter((x) => x.g7 !== undefined).map(({ r, g7 }) => [r.studentId, g7]));
-  if (!confirm(`Open the correction of "${e.title}" (${e.className}) to the students?\n\nEach student sees only their own marks, their grade (${rows.length ? 'as in this table now' : 'none yet'}), the right answers and a program that works.\nMark the test first. If you change marks later, click this button again.`)) return;
+  if (!confirm(`Open the correction of "${e.title}" (${e.className}) to the students?\n\nEach student sees only their own marks (out of ${fmtMark(examMax(e))} and in %, no grade out of 7), the right answers and a program that works.\nMark the test first. If you change marks later, click this button again.`)) return;
   let d;
   try { d = await tpost('api/exam', { action: 'share', examId: e.id, grades }); } catch (err) { alert(err.message); return; }
   X.exam = d.exam;
