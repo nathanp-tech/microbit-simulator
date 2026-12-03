@@ -45,7 +45,7 @@ const keepWs = [];
   root.innerHTML = (q.get('preview') === '1' ? `<div class="corr-preview">👁 <b>Preview</b>: what ${esc(res.name)} will see once you share the corrections. Changed a mark or a comment? Reload this page.</div>` : '') + `<div class="corr-head"><h1>✏️ My correction · ${esc(exam.title)}</h1>
       <div class="muted">${esc(res.name)} · ${esc(exam.className)}${exam.startedAt ? ' · ' + new Date(exam.startedAt * 1000).toLocaleDateString() : ''}</div>
       <div class="corr-sum"><div>Marks<b>${fm(sheet.total)} / ${fm(sheet.max)} <span class="corr-pct">(${sheet.pct} %)</span></b></div></div>
-      <p class="muted" style="margin:12px 0 0">For each part: your marks, what worked (✔) and what did not (✖), the right answers and a program that works.</p></div>
+      <p class="muted" style="margin:12px 0 0">For each part: your marks, the right answers and a program that works.</p></div>
     <div class="corr-body fb">${parts.join('')}</div>`;
   renderCorrectionCode(root, chs, sols, owns, keepWs);
 })();
