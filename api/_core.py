@@ -558,6 +558,28 @@ class Api:
             return None
         return {**public_exam(exam), 'endsAt': r['until'], 'stoppedAt': None, 'active': True, 'personal': True, 't': r.get('t')}
 
+    def start_pending(self, cls, sid, name):
+        # The teacher clicked ▶ Test for a student who had never connected: their own time starts now that they open
+        # 📝 Test (class + name), exactly as for a student already known (st.resume + their result).
+        key = (cls or '') + ':' + norm(name)
+        p = jload(self.r(['HGET', P + 'pendres', key])[0])
+        if not p:
+            return
+        raw = self.r(['HGET', P + 'exams', str(p.get('examId'))], ['HGET', P + 'examres:' + str(p.get('examId')), sid])
+        exam, res = jload(raw[0]), jload(raw[1], {}) or {}
+        now = time.time()
+        cmds = [['HDEL', P + 'pendres', key]]
+        if exam and exam.get('className') == cls and now < (p.get('until') or 0) and not res.get('finishedAt'):
+            eid, until = exam['id'], now + (p.get('minutes') or 20) * 60  # their minutes from now, not from the click
+            res = {'studentId': sid, 'className': cls, 'challenges': {}, **res, 'name': res.get('name') or p.get('name') or name, 'joined': res.get('joined') or now, 'updatedAt': now}
+            resumes = exam.setdefault('resumes', {})
+            resumes.pop('name:' + norm(name), None)
+            resumes[sid] = {'at': now, 'until': until, 'minutes': p.get('minutes') or 20, 'name': res['name']}
+            st = self.status(sid)
+            st['resume'] = {'examId': eid, 'until': until, 't': now}
+            cmds += [['HSET', P + 'examres:' + eid, sid, json.dumps(res)], ['SET', P + 'st:' + sid, json.dumps(st)], ['HSET', P + 'exams', eid, json.dumps(exam)]]
+        self.r(*cmds)
+
     def update_status(self, sid, **changes):
         st = self.status(sid)
         st.update(changes)
@@ -1063,6 +1085,9 @@ class Api:
         if path == '/api/exam/join':
             # A student opens the running test of their class with the test password of the class.
             cls = g if g != '*' else clean_text(data.get('className'), 20)
+            psid = str(data.get('studentId') or '')
+            if ID.fullmatch(psid) and norm(data.get('name')):
+                self.start_pending(cls, psid, clean_text(data.get('name'), 60))  # ▶ Test started by the teacher before they ever connected
             ctl = jload(self.r(['HGET', P + 'classctl', cls or '_none'])[0], {}) or {}
             exam = ctl.get('exam') or {}
             if not exam.get('active') or time.time() > exam.get('endsAt', 0):
@@ -1395,12 +1420,24 @@ class Api:
                 # ▶ The test again for some students only (extra time, another day): their own end time from now; they
                 # hand in again. "resume-stop": their time ends now.
                 sids = [str(x) for x in (data.get('studentIds') or []) if ID.fullmatch(str(x))]
-                if not sids:
+                # never connected yet (no id): kept for their class + name; it starts when they open 📝 Test
+                fresh = [n for n in (clean_text(x, 60) for x in (data.get('newNames') or [])[:40]) if norm(n)]
+                if not sids and not fresh:
                     return 400, {'error': 'choose at least one student'}
                 now = time.time()
                 minutes = max(1, min(240, int(data.get('minutes') or 0))) if action == 'resume' else 0  # ValueError → 400
-                raw = self.r(*[['HGET', P + 'examres:' + eid, x] for x in sids])
+                raw = self.r(*[['HGET', P + 'examres:' + eid, x] for x in sids]) if sids else []
                 cmds, resumes = [], exam.setdefault('resumes', {})
+                for n in fresh:
+                    k = 'name:' + norm(n)
+                    if action == 'resume':
+                        # waits for them up to 24 h; their minutes count from when they open it
+                        resumes[k] = {'at': now, 'until': now + 86400, 'minutes': minutes, 'name': n, 'pending': True}
+                        cmds.append(['HSET', P + 'pendres', exam.get('className', '') + ':' + norm(n), json.dumps({'examId': eid, 'minutes': minutes, 'until': now + 86400, 'name': n})])
+                    else:
+                        if k in resumes:
+                            resumes[k]['until'] = now
+                        cmds.append(['HDEL', P + 'pendres', exam.get('className', '') + ':' + norm(n)])
                 for x, rr in zip(sids, raw):
                     st = self.status(x)
                     if action == 'resume':

@@ -218,6 +218,18 @@ s, r = call('POST', '/api/exam/result', {'studentId': A, 'examId': eid, 'challen
 s, r = call('POST', '/api/exam/result', {'studentId': B, 'examId': eid, 'challengeId': 'c1', 'score': 70}, cls='Tech5ENd'); check(s in (404, 409), 'not for the others', r)
 s, r = call('POST', '/api/exam', {'action': 'resume-stop', 'examId': eid, 'studentIds': [A]}, teacher=True); check(s == 200, 'teacher ends their time')
 s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); check(not r.get('resume'), 'time over: nothing more for the student')
+# ▶ Test for a student who never connected (no id yet): it starts when they open 📝 Test with their class + name
+N = 'nnewstudent01'
+s, r = call('POST', '/api/exam', {'action': 'resume', 'examId': eid, 'newNames': ['Zoé Nouvelle'], 'minutes': 15}, teacher=True)
+check(s == 200 and r['exam']['resumes'].get('name:zoe nouvelle', {}).get('pending'), 'teacher starts the test for a student who never connected', r.get('exam', {}).get('resumes'))
+s, r = call('POST', '/api/exam/join', {'studentId': N, 'resume': True, 'name': 'zoe  nouvelle'}); x = r.get('exam') or {}
+check(s == 200 and x.get('personal') and 880 < x['endsAt'] - time.time() < 920, 'their own time starts when they open the test (no password)', r)
+s, r = call('GET', '/api/exams', teacher=True); rs = [e for e in r['exams'] if e['id'] == eid][0]['resumes']
+check(N in rs and 'name:zoe nouvelle' not in rs and rs[N]['name'] == 'Zoé Nouvelle', 'then they are known by their id, with the name of the class list', rs)
+call('POST', '/api/exam', {'action': 'resume-stop', 'examId': eid, 'studentIds': [N]}, teacher=True)
+call('POST', '/api/exam', {'action': 'resume', 'examId': eid, 'newNames': ['Other One'], 'minutes': 15}, teacher=True)
+s, r = call('POST', '/api/exam', {'action': 'resume-stop', 'examId': eid, 'newNames': ['Other One']}, teacher=True); check(s == 200, 'teacher cancels it before they come')
+s, r = call('POST', '/api/exam/join', {'studentId': 'm' + N[1:], 'resume': True, 'name': 'Other One'}); check(s == 404, 'cancelled: nothing opens', r)
 s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); check(r['classctl']['exam'] and not r['classctl']['exam']['active'], 'students see the end of the exam')
 s, r = call('POST', '/api/exam', {'action': 'close', 'examId': eid}, teacher=True)
 s, r = call('GET', '/api/student/' + A + '?className=Tech5ENe'); check(not r['classctl'].get('exam'), 'exam closed: back to normal')

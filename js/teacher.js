@@ -95,9 +95,15 @@ function rowHtml(s, i, stats, source) {
 // ▶ Test on a student's row: the latest test of their class for this student only (not done yet, extra time, another
 // day): their own time, no password; ⏹ while it runs
 function testButton(s) {
-  const e = s.studentId && T.latest && T.latest[s.className];
+  const e = T.latest && T.latest[s.className];
   if (!e) return '';
-  const own = (e.resumes || {})[s.studentId], now = Date.now() / 1000;
+  const now = Date.now() / 1000;
+  if (!s.studentId) { // never connected: it starts when they open 📝 Test (class + name), their minutes from then
+    const p = (e.resumes || {})['name:' + nkey(s.name)];
+    if (p && p.pending && now < p.until) return `<button class="mini own-time" data-teststop-name="${esc(s.name)}" data-cls="${esc(s.className)}" title="${esc(e.title)}: starts for ${esc(s.name)} when they choose their class and name and click Test (no password), ${p.minutes} min from then. Click to cancel">⏳ ${p.minutes} min · waiting</button> `;
+    return `<button class="mini" data-teststart-name="${esc(s.name)}" data-cls="${esc(s.className)}" title="Start &quot;${esc(e.title)}&quot; for ${esc(s.name)} only: it opens when they choose their class and name and click Test (no password), with their own time">▶ Test</button> `;
+  }
+  const own = (e.resumes || {})[s.studentId];
   if (own && now < own.until) {
     const t = new Date(own.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return `<button class="mini own-time" data-teststop="${esc(s.studentId)}" title="${esc(e.title)}: their own time until ${t}. Click to end it now (what they did is kept)">⏹ until ${t}</button> `;
@@ -111,17 +117,18 @@ function corrButton(s) {
   const url = `correction.html?e=${encodeURIComponent(g.examId)}&s=${encodeURIComponent(s.studentId)}&preview=1${g.g7 !== undefined ? '&g=' + g.g7 : ''}`;
   return `<button class="mini" data-corr="${esc(url)}" title="${esc(s.name)}'s correction of &quot;${esc(g.title)}&quot;, as they will see it">✏️</button> `;
 }
-async function testAction(sid, start) {
-  const s = T.live.find((x) => x.studentId === sid), e = s && T.latest && T.latest[s.className];
+async function testAction(sid, start, fresh) {
+  const s = fresh || T.live.find((x) => x.studentId === sid), e = s && T.latest && T.latest[s.className];
   if (!e) return;
   let minutes = 0;
   if (start) {
-    const m = prompt(`Start "${e.title}" now for ${s.name} only.\n\nTheir time (minutes):`, '20');
+    const m = prompt(fresh ? `Start "${e.title}" for ${s.name} only.\n\nIt opens when they choose their class and name and click Test (no password). Their time (minutes, from then):`
+      : `Start "${e.title}" now for ${s.name} only.\n\nTheir time (minutes):`, '20');
     if (m === null) return;
     minutes = Math.max(1, Math.min(240, Math.round(Number(m)) || 20));
-  } else if (!confirm(`End ${s.name}'s time now? What they did is kept.`)) return;
+  } else if (!confirm(fresh ? `Cancel the test for ${s.name}?` : `End ${s.name}'s time now? What they did is kept.`)) return;
   try {
-    await tpost('api/exam', { action: start ? 'resume' : 'resume-stop', examId: e.id, studentIds: [sid], minutes, names: { [sid]: s.name } });
+    await tpost('api/exam', { action: start ? 'resume' : 'resume-stop', examId: e.id, minutes, ...(fresh ? { newNames: [s.name] } : { studentIds: [sid], names: { [sid]: s.name } }) });
     await refreshGrades(true);
   } catch (err) { alert(err.message); }
 }
@@ -388,7 +395,7 @@ function renderLive() {
     help += rows.filter((r) => r.i >= 0 && analyzeStudent(r.s, stats).level === 'help').length;
     html += `${gi ? '<tr class="grp-gap"><td colspan="9"></td></tr>' : ''}<tr class="grp"><td colspan="9"><div class="grp-row">🏫 ${esc(classLabel(c))} <span class="grp-count${on ? ' on' : ''}">${on} / ${rows.length} connected</span>${c ? classCtlHtml(c) : ''}</div></td></tr>`;
     html += rows.map((r) => (r.i >= 0 ? rowHtml(r.s, r.i, stats, 'live')
-      : `<tr class="absent${flagClass(null, r.s.className, r.s.name)}"><td><span class="pres never" title="Never connected"></span><b>${esc(r.s.name)}</b>${flagBits(null, r.s.name, r.s.className)}</td><td colspan="6"></td><td class="st off">○ Not connected yet</td><td></td></tr>`)).join('');
+      : `<tr class="absent${flagClass(null, r.s.className, r.s.name)}"><td><span class="pres never" title="Never connected"></span><b>${esc(r.s.name)}</b>${flagBits(null, r.s.name, r.s.className)}</td><td colspan="6"></td><td class="st off">○ Not connected yet</td><td style="white-space:nowrap">${testButton(r.s)}</td></tr>`)).join('');
   });
   $('liveRows').innerHTML = html || '<tr><td colspan="9" class="muted">No student in this class.</td></tr>';
   $('classKpis').innerHTML = `<span class="kpi"><b>${online} / ${total}</b>connected</span><span class="kpi"><b>${help}</b>need help</span>`;
@@ -962,6 +969,8 @@ function init() {
     if (cb) { window.open(cb.dataset.corr, '_blank'); return; }
     const ts = e.target.closest('[data-teststart],[data-teststop]');
     if (ts) { testAction(ts.dataset.teststart || ts.dataset.teststop, !!ts.dataset.teststart); return; }
+    const tn = e.target.closest('[data-teststart-name],[data-teststop-name]');
+    if (tn) { testAction(null, !!tn.dataset.teststartName, { name: tn.dataset.teststartName || tn.dataset.teststopName, className: tn.dataset.cls }); return; }
     const d = e.target.closest('[data-details]');
     if (d) {
       const snap = T.live[Number(d.dataset.details)];
