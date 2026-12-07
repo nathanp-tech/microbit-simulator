@@ -323,7 +323,7 @@ function renderBounds() {
     const save = async (bounds) => {
       if (bounds && bounds.some((v, i) => i && v <= bounds[i - 1])) { msg.textContent = '⚠ Each grade needs more than the one before.'; return; }
       msg.textContent = 'saving…';
-      try { await tpost('api/exam', { action: 'bounds', examId: gr.exam.id, bounds }); await refreshGrades(true); } catch (err) { msg.textContent = '⚠ ' + err.message; }
+      try { await tpost('api/exam', { action: 'bounds', examId: gr.exam.id, bounds }); await refreshGrades(true); if (msg.isConnected) msg.textContent = '✓ saved'; } catch (err) { msg.textContent = '⚠ ' + err.message; }
     };
     const marks = () => [...el.querySelectorAll('.bd-in')].map((x) => Math.max(0, Math.min(max, halfMark(Number(x.value) || 0))));
     el.querySelectorAll('.bd-in').forEach((x) => { x.onchange = () => save(marks()); });

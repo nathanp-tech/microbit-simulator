@@ -449,6 +449,7 @@ table.cls tr.grp td { font-size: 15px; }
 .grp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grp-ctl { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-left: auto; font-size: 12px; font-weight: 500; }
 .grp-ctl .mini.on { background: #f0a020; border-color: #f0a020; color: #fff; }
+.grp-ctl .mini.shared { background: #e3f6e8; border-color: #2e9d4f; color: #1b6e35; font-weight: 700; }
 .ctl-badge { border-radius: 10px; padding: 2px 8px; font-weight: 700; font-size: 12px; }
 .ctl-badge.warn { background: #ffe1e1; color: #b3261e; }
 .ctl-badge.exam { background: #ece6ff; color: #5b3cc4; }

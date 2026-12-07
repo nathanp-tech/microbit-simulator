@@ -72,7 +72,15 @@ function classCtlHtml(c) {
     <button class="mini" data-ctl="msg" data-class="${esc(c)}" title="Show a message on every screen of this class">📢 Message</button>
     <button class="mini${ctl.paused ? ' on' : ''}" data-ctl="pause" data-class="${esc(c)}" title="Freeze the screens to get attention">${ctl.paused ? '▶ Resume' : '⏸ Pause screens'}</button>
     <button class="mini${ctl.closed ? ' on' : ''}" data-ctl="close" data-class="${esc(c)}" title="Allow or block the access of this class">${ctl.closed ? '🔓 Open access' : '🔒 Close access'}</button>
-    ${exam}</span>`;
+    ${exam}${shareButton(c)}</span>`;
+}
+// 📤 on the class header: open (or close again) the corrections of the latest test of this class to its students
+function shareButton(c) {
+  const e = T.latest && T.latest[c];
+  if (!e || (e.active && T.serverNow < e.endsAt && !e.stoppedAt)) return '';
+  return e.shared
+    ? `<button class="mini shared" data-ctl="unshare" data-class="${esc(c)}" data-exam="${esc(e.id)}" title="&quot;${esc(e.title)}&quot;: the students of ${esc(c)} see their correction (welcome page and 🏠 My corrections). Click to hide it again">✅ Corrections shared</button>`
+    : `<button class="mini" data-ctl="share" data-class="${esc(c)}" data-exam="${esc(e.id)}" title="Show each student of ${esc(c)} their correction of &quot;${esc(e.title)}&quot; (marks out of ${fmtMark(examMax(e))} and in %, comments, right answers, a program that works)">📤 Share corrections</button>`;
 }
 // in the class header during a test: how many students are in it, have submitted, are away from the page
 function examCounts(c, ex) {
@@ -99,6 +107,14 @@ async function classCommand(btn) {
       await tpost('api/exam', { action: 'stop', examId: btn.dataset.exam });
     }
     if (act === 'endexam') await tpost('api/exam', { action: 'close', examId: btn.dataset.exam });
+    if (act === 'share' || act === 'unshare') {
+      const e = T.latest[c];
+      if (act === 'share' && !confirm(`Share the corrections of "${e.title}" with ${c}?\n\nEach student sees only their own correction: marks out of ${fmtMark(examMax(e))} and in % (no grade out of 7), your comments, the right answers and a program that works.\nIf you change marks later, they see the new marks at once.`)) return;
+      if (act === 'unshare' && !confirm(`Hide the corrections of "${e.title}" from ${c} again?`)) return;
+      const grades = Object.fromEntries(Object.entries(T.grades || {}).filter(([, g]) => g.examId === e.id && g.g7 !== undefined).map(([sid, g]) => [sid, g.g7]));
+      await tpost('api/exam', act === 'share' ? { action: 'share', examId: e.id, grades } : { action: 'share', examId: e.id, on: false });
+      await refreshGrades(true);
+    }
     await refreshLive();
   } catch (e) { alert(e.message); }
 }
@@ -523,17 +539,19 @@ function renderExamResults() {
     if (X.fromFile) { e.bounds = bounds; return renderExamResults(); }
     try { const d = await tpost('api/exam', { action: 'bounds', examId: e.id, bounds }); X.exam = d.exam; renderExamResults(); refreshGrades(true); } catch (err) { $('cvMsg').textContent = '⚠ ' + err.message; }
   };
-  document.querySelectorAll('.bd-in').forEach((inp) => {
+  // only the boxes of this window (the dashboard has the same boxes underneath)
+  const cbox = $('modal').querySelector('.curve-box');
+  cbox.querySelectorAll('.bd-in').forEach((inp) => {
     inp.onchange = () => {
-      const b = [...document.querySelectorAll('.bd-in')].map((x) => Math.max(0, Math.min(max, halfMark(Number(x.value) || 0))));
+      const b = [...cbox.querySelectorAll('.bd-in')].map((x) => Math.max(0, Math.min(max, halfMark(Number(x.value) || 0))));
       if (b.some((v, i) => i && v <= b[i - 1])) { $('cvMsg').textContent = '⚠ Each grade needs more marks than the one before.'; return; }
       setBounds(b);
     };
   });
   // a boundary typed in % of the marks: the same, rounded to half a mark
-  document.querySelectorAll('.bd-pct').forEach((inp) => {
+  cbox.querySelectorAll('.bd-pct').forEach((inp) => {
     inp.onchange = () => {
-      const b = [...document.querySelectorAll('.bd-in')].map((x) => Number(x.value) || 0);
+      const b = [...cbox.querySelectorAll('.bd-in')].map((x) => Number(x.value) || 0);
       b[Number(inp.dataset.i)] = Math.max(0, Math.min(max, halfMark((Number(inp.value) || 0) / 100 * max)));
       if (b.some((v, i) => i && v <= b[i - 1])) { $('cvMsg').textContent = '⚠ Each grade needs a higher % than the one before.'; return; }
       setBounds(b);
